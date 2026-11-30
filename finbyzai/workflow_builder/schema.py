@@ -900,6 +900,8 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 				issues.append(_issue("INVALID_CONTACT_MERGE_FIELDS", "Choose one to three unique Contact email or phone fields", f"{path}.config.match_fields", node_id))
 			if config.get("match_mode", "all") not in {"all", "any"}:
 				issues.append(_issue("INVALID_CONTACT_MERGE_MODE", "Choose whether all or any identity fields must match", f"{path}.config.match_mode", node_id))
+			if config.get("keep", "oldest") not in {"oldest", "newest", "enrolled", "match"}:
+				issues.append(_issue("INVALID_CONTACT_MERGE_KEEP", "Choose which Contact is kept", f"{path}.config.keep", node_id))
 		if node.get("type") == "action.verify_email":
 			issues.extend(validate_value_spec(config.get("email"), f"{path}.config.email"))
 		if node.get("type") == "action.remove_from_workflow" and not str(config.get("target_workflow") or "").strip():

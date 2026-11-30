@@ -94,6 +94,72 @@ def _set_field(record, fieldname: str, value) -> None:
 	record.set(fieldname, value)
 
 
+CONTACT_MERGE_CHILD_KEYS = {
+	"email_ids": ("email_id",),
+	"phone_nos": ("phone",),
+	"links": ("link_doctype", "link_name"),
+}
+CONTACT_MERGE_PRIMARY_FLAGS = {
+	"email_ids": ("is_primary",),
+	"phone_nos": ("is_primary_phone", "is_primary_mobile_no"),
+	"links": (),
+}
+# Filled from the child tables by Contact.validate, or computed: never copied directly.
+CONTACT_MERGE_SKIP_FIELDS = {"email_id", "phone", "mobile_no", "full_name", "user", "name", "is_primary_contact"}
+
+
+def _merge_survivor(enrolled: str, match: str, keep: str) -> tuple[str, str]:
+	"""Return (survivor, removed) for a Contact merge (WF-24)."""
+	if keep == "enrolled":
+		return enrolled, match
+	if keep == "match":
+		return match, enrolled
+	created = dict(frappe.get_all("Contact", filters={"name": ["in", [enrolled, match]]}, fields=["name", "creation"], as_list=True))
+	newest_first = keep == "newest"
+	enrolled_first = (created.get(enrolled) > created.get(match)) if newest_first else (created.get(enrolled) <= created.get(match))
+	return (enrolled, match) if enrolled_first else (match, enrolled)
+
+
+def _copy_contact_data(survivor_name: str, removed_name: str) -> dict:
+	"""Copy rows and values that only the removed Contact has onto the survivor before the merge."""
+	survivor = frappe.get_doc("Contact", survivor_name, for_update=True)
+	removed = frappe.get_doc("Contact", removed_name)
+	copied = {"rows": [], "fields": []}
+	for table, keys in CONTACT_MERGE_CHILD_KEYS.items():
+		def key(row):
+			return tuple(str(row.get(field) or "").strip().lower() for field in keys)
+
+		present = {key(row) for row in survivor.get(table) or []}
+		for row in removed.get(table) or []:
+			row_key = key(row)
+			if not any(row_key) or row_key in present:
+				continue
+			values = {field: row.get(field) for field in row.meta.get_valid_columns() if field not in {"name", "parent", "parentfield", "parenttype", "idx"}}
+			for flag in CONTACT_MERGE_PRIMARY_FLAGS[table]:
+				# Keep the removed Contact's primary flag only when the survivor has none of that kind.
+				if values.get(flag) and any(existing.get(flag) for existing in survivor.get(table) or []):
+					values[flag] = 0
+			survivor.append(table, values)
+			present.add(row_key)
+			copied["rows"].append({"table": table, "value": " / ".join(str(row.get(field) or "") for field in keys)})
+	for field in survivor.meta.fields:
+		if (
+			field.fieldname in CONTACT_MERGE_SKIP_FIELDS
+			or field.fieldtype in frappe.model.no_value_fields
+			or field.fieldtype in frappe.model.table_fields
+			or field.fieldtype == "Check"
+			or field.read_only
+		):
+			continue
+		if survivor.get(field.fieldname) in (None, "") and removed.get(field.fieldname) not in (None, ""):
+			survivor.set(field.fieldname, removed.get(field.fieldname))
+			copied["fields"].append(field.fieldname)
+	if copied["rows"] or copied["fields"]:
+		survivor.flags.ignore_mandatory = True
+		survivor.save(ignore_permissions=True)
+	return copied
+
+
 def _render_record_text(value, record) -> str:
 	"""Fill {{ doc.field }} placeholders in comment and note text from the record."""
 	text = str(value or "")
@@ -1283,10 +1349,21 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 			raise AutomationError(_("No canonical Contact matches the configured identity fields."))
 		if len(matches) > 1:
 			raise AutomationError(_("More than one canonical Contact matches; resolve ambiguity before merging."))
-		canonical = matches[0]
-		check_execution_permission(frappe.get_doc("Contact", canonical), "write")
-		rename_doc("Contact", record.name, canonical, merge=True, ignore_permissions=True)
-		result = {"canonical_contact": canonical, "merged_contact": record.name, "matched_fields": [next(iter(item)) for item in predicates], "deleted": True}
+		match = matches[0]
+		check_execution_permission(frappe.get_doc("Contact", match), "write")
+		# WF-24: choose which Contact survives (default: the older one) and copy what only the removed
+		# Contact holds (phones, e-mails, links, empty fields) before Frappe deletes it in the merge.
+		survivor, removed = _merge_survivor(record.name, match, str(config.get("keep") or "oldest"))
+		copied = _copy_contact_data(survivor, removed)
+		rename_doc("Contact", removed, survivor, merge=True, ignore_permissions=True)
+		result = {
+			"canonical_contact": survivor,
+			"merged_contact": removed,
+			"kept": "enrolled" if survivor == record.name else "match",
+			"copied": copied,
+			"matched_fields": [next(iter(item)) for item in predicates],
+			"deleted": True,
+		}
 	elif node_type == "action.unassign_record":
 		check_execution_permission(record, "write")
 		open_count = frappe.db.count("ToDo", {"reference_type": record.doctype, "reference_name": record.name, "status": "Open"})

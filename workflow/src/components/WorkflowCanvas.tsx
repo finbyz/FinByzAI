@@ -271,7 +271,9 @@ export const EnrollmentBoundary = memo(({ data }: NodeProps<EnrollmentFlowNode>)
 	const node = data.workflowNode
 	const cards = enrollmentCards(node, eventTypes, data.primaryDoctype)
 	const visibleCards = cards.length === 1 && !entryConfigured(cards[0]) ? [] : cards
-	const canMutateCards = ['trigger.document_insert', 'trigger.document_change', 'trigger.event', 'trigger.any'].includes(node.type)
+	const { settings } = useWorkflowDocument()
+	// WF-11: the manual trigger a workflow starts with can be replaced, cleared or extended like any other.
+	const canMutateCards = ['trigger.manual', 'trigger.document_insert', 'trigger.document_change', 'trigger.event', 'trigger.any'].includes(node.type)
 	const hasBusinessEventCards = cards.some((entry) => entry.type === 'trigger.event' && Boolean(entry.config.event_topic))
 	useEffect(() => {
 		if (!chooserOpen && !hasBusinessEventCards) return
@@ -291,7 +293,12 @@ export const EnrollmentBoundary = memo(({ data }: NodeProps<EnrollmentFlowNode>)
 		return () => document.removeEventListener('keydown', closeOnEscape)
 	}, [chooserOpen])
 	useEffect(() => { if (selectedNodeId !== node.id) setChooserOpen(false) }, [node.id, selectedNodeId])
-	const updateCards = (next: EnrollmentCardEntry[]) => {
+	const updateCards = (cardsNext: EnrollmentCardEntry[]) => {
+		// Manual start is not an event trigger. When automatic triggers are added to a manual workflow,
+		// keep manual start through the "Allow manual start" setting so both work together (WF-04, WF-11).
+		const next = cardsNext.filter((entry) => entry.type !== 'trigger.manual')
+		if (!next.length) return
+		if (next.length !== cardsNext.length && settings && !settings.allow_manual_enrollment) actions.updateSettings({ ...settings, allow_manual_enrollment: true })
 		if (node.type === 'trigger.any') actions.updateNode(node.id, { ...node.config, triggers: next.map((entry) => ({ id: entry.id, type: entry.type, config: entry.config })) }, `node:${node.id}:triggers`)
 		if (node.type !== 'trigger.any') actions.replaceTrigger({
 			type: 'trigger.any',

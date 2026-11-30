@@ -21,3 +21,10 @@ class AutomationWorkflow(Document):
 			previous = self.get_doc_before_save()
 			if previous and previous.primary_doctype != self.primary_doctype:
 				frappe.throw(_("The primary DocType cannot change after a workflow is created."))
+
+	def after_insert(self):
+		# WF-02: a workflow added from the Desk form needs a draft, or the editor cannot open it.
+		if not self.flags.skip_default_draft:
+			from finbyzai.workflow_builder.authoring import ensure_workflow_draft
+
+			ensure_workflow_draft(self.name)

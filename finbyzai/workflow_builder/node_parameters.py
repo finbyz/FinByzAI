@@ -239,7 +239,7 @@ NODE_GUIDE: dict[str, dict[str, Any]] = {
 			"operation": "One of: link, unlink.",
 		},
 	},
-	"action.merge_contact": {"when_to_use": "Merge duplicate Contacts. Ends the path.", "params": {"match_fields": "Fieldnames identifying the duplicate. Required."}},
+	"action.merge_contact": {"when_to_use": "Merge duplicate Contacts. Ends the path.", "params": {"match_fields": "Fieldnames identifying the duplicate. Required.", "keep": "Which Contact survives: oldest (default), newest, enrolled or match."}},
 	"action.add_comment": {
 		"when_to_use": "Leave a note on the record's timeline.",
 		"params": {"content": "Comment text. Plain literal - no tokens or bindings. Required."},

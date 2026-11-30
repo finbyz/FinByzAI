@@ -46,8 +46,52 @@ def _workflow(name: str, ptype: str = "read", *, for_update: bool = False):
 	return doc
 
 
+def ensure_workflow_draft(workflow_name: str, trigger_type: str = "trigger.manual") -> str | None:
+	"""Create the editable draft for a workflow that has none (WF-02, WF-09).
+
+	A workflow added through the Desk form ("Add Automation Workflow") or imported without its draft
+	could not be opened. The draft starts from the latest published version when there is one, so
+	nothing that already runs is lost, and otherwise from an empty graph.
+	"""
+	if name := frappe.db.get_value("Automation Workflow Draft", {"workflow": workflow_name}, "name"):
+		return name
+	workflow = frappe.db.get_value("Automation Workflow", workflow_name, ["primary_doctype", "latest_version"], as_dict=True)
+	if not workflow or not workflow.primary_doctype:
+		return None
+	graph, settings_json = None, "{}"
+	if cint(workflow.latest_version):
+		version = frappe.db.get_value(
+			"Automation Workflow Version",
+			{"workflow": workflow_name, "version_no": cint(workflow.latest_version)},
+			["graph_json", "settings_json"],
+			as_dict=True,
+		)
+		if version:
+			graph = parse_object(version.graph_json, "published workflow graph")
+			settings_json = version.settings_json or "{}"
+	graph = graph or empty_graph(workflow.primary_doctype, trigger_type)
+	validation = validate_graph(graph, primary_doctype=workflow.primary_doctype)
+	try:
+		draft = frappe.get_doc(
+			{
+				"doctype": "Automation Workflow Draft",
+				"workflow": workflow_name,
+				"draft_revision": 0,
+				"graph_json": json.dumps(graph),
+				"settings_json": settings_json,
+				"graph_hash": validation["graph_hash"],
+				"validation_json": json.dumps(validation["issues"]),
+			}
+		).insert(ignore_permissions=True)
+	except frappe.DuplicateEntryError:
+		return frappe.db.get_value("Automation Workflow Draft", {"workflow": workflow_name}, "name")
+	return draft.name
+
+
 def _draft(workflow_name: str, *, for_update: bool = False):
 	name = frappe.db.get_value("Automation Workflow Draft", {"workflow": workflow_name}, "name")
+	if not name and frappe.db.exists("Automation Workflow", workflow_name):
+		name = ensure_workflow_draft(workflow_name)
 	if not name:
 		raise AutomationError(_("Workflow draft is missing."))
 	doc = frappe.get_doc("Automation Workflow Draft", name, for_update=for_update)
@@ -783,27 +827,18 @@ def create_workflow_record(
 				)
 	if not workflow.title:
 		raise AutomationError(_("Workflow title is required."))
+	# The draft is created below with the chosen trigger, not by the controller's default.
+	workflow.flags.skip_default_draft = True
 	try:
 		workflow.insert()
 	except frappe.DuplicateEntryError:
 		if existing := _existing_creation_result(creation_key):
 			return existing
 		raise
-	graph = empty_graph(primary_doctype, trigger_type)
-	validation = validate_graph(graph, primary_doctype=primary_doctype)
-	draft = frappe.get_doc(
-		{
-			"doctype": "Automation Workflow Draft",
-			"workflow": workflow.name,
-			"draft_revision": 0,
-			"graph_json": json.dumps(graph),
-			"settings_json": "{}",
-			"graph_hash": validation["graph_hash"],
-			"validation_json": json.dumps(validation["issues"]),
-		}
-	).insert(ignore_permissions=True)
+	draft_name = ensure_workflow_draft(workflow.name, trigger_type)
+	graph = parse_object(frappe.db.get_value("Automation Workflow Draft", draft_name, "graph_json"), "workflow graph")
 	create_audit(workflow.name, "WORKFLOW_CREATED", {"primary_doctype": primary_doctype})
-	return {"workflow": workflow.name, "draft": draft.name, "draft_revision": 0, "graph": graph}
+	return {"workflow": workflow.name, "draft": draft_name, "draft_revision": 0, "graph": graph}
 
 
 def list_workflow_records(

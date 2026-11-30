@@ -50,7 +50,7 @@ NODE_OUTPUT_PATHS = {
 	"action.asana": ["gid", "name", "permalink_url", "operation"],
 	"action.call_subflow": ["run_id", "status"],
 	"action.copy_record": ["doctype", "name"],
-	"action.merge_contact": ["canonical_contact", "merged_contact", "matched_fields", "deleted"],
+	"action.merge_contact": ["canonical_contact", "merged_contact", "kept", "copied", "matched_fields", "deleted"],
 	"action.unassign_record": ["closed_assignments"],
 	"action.create_note": ["note"],
 	"action.verify_email": ["email", "valid", "reason"],
@@ -432,7 +432,7 @@ NODE_CATALOG = [
 	{"type": "condition.switch", "label": "Value branch (legacy)", "category": "Logic", "description": "Legacy exact-value branch retained for existing workflows.", "default_config": {"field": "", "cases": []}, "authoring_hidden": 1},
 	{"type": "condition.deduplicate", "type_version": 2, "label": "Deduplicate", "category": "Logic", "description": "Branch when another record matches one or more selected fields.", "default_config": {"match_fields": [], "match_mode": "all"}},
 	{"type": "delay.fixed", "label": "Set amount of time", "category": "Delays", "description": "Wait for seconds, minutes, hours, days, weeks, or business days.", "default_config": {"seconds": 3600}},
-	{"type": "delay.drip", "label": "Drip / batch interval", "category": "Delays", "description": "Release records in durable batches separated by a readable interval.", "default_config": {"batch_size": 100, "interval_seconds": 3600}, "authoring_tier": "advanced"},
+	{"type": "delay.drip", "label": "Drip / batch interval", "category": "Delays", "description": "Release records in durable batches separated by a readable interval.", "default_config": {"batch_size": 100, "interval_seconds": 3600}},
 	{"type": "delay.until_date", "label": "Until date or time", "category": "Delays", "description": "Resume at a calendar date/time or a Date/Datetime field on the record.", "default_config": {"mode": "literal", "datetime": "", "field": ""}},
 	{"type": "delay.until_event", "type_version": 2, "label": "Until event occurs", "category": "Delays", "description": "Wait for a new typed event on this record or an earlier action output, with an optional timeout path.", "default_config": {"data_source": "enrolled_record", "event_topic": "", "event_filter": None, "event_source": None, "event_source_doctype": None, "timeout_mode": "duration", "timeout_seconds": 86400, "branch_on_timeout": 0}},
 	{"type": "delay.business_hours", "label": "Until business window", "category": "Delays", "description": "Wait until the next allowed day and local business time.", "default_config": {"calendar": "", "timezone": "UTC", "start_time": "09:00", "end_time": "17:00", "weekdays": [0, 1, 2, 3, 4]}},
@@ -450,7 +450,7 @@ NODE_CATALOG = [
 	{"type": "action.add_comment", "label": "Add comment", "category": "Actions", "description": "Add a timeline comment to the enrolled record.", "default_config": {"content": ""}},
 	{"type": "action.create_note", "label": "Create Desk note", "category": "Actions", "description": "Create a Desk Note containing a link back to the enrolled record.", "default_config": {"title": "", "content": ""}, "authoring_tier": "advanced"},
 	{"type": "action.copy_record", "label": "Copy record", "category": "Actions", "description": "Create a permission-checked copy of the enrolled record.", "default_config": {}, "authoring_tier": "advanced"},
-	{"type": "action.merge_contact", "label": "Merge contact", "category": "Actions", "description": "Merge the enrolled Contact into one unambiguous canonical Contact.", "default_config": {"match_fields": ["email_id"], "match_mode": "all"}, "authoring_tier": "advanced"},
+	{"type": "action.merge_contact", "label": "Merge contact", "category": "Actions", "description": "Merge the enrolled Contact with its one unambiguous duplicate. The older Contact is kept by default.", "default_config": {"match_fields": ["email_id"], "match_mode": "all", "keep": "oldest"}, "authoring_tier": "advanced"},
 	{"type": "action.unassign_record", "label": "Remove assigned users", "category": "Actions", "description": "Close every open Frappe assignment linked to the enrolled record.", "default_config": {}, "authoring_tier": "advanced"},
 	{"type": "action.verify_email", "label": "Check email address", "category": "Data", "description": "Check the address format and that its domain accepts mail. A mailbox cannot be confirmed without sending. Optionally store Valid or Invalid on the record.", "default_config": {"email": {"kind": "record_field", "field": "email_id"}}, "authoring_tier": "advanced"},
 	{"type": "action.mark_communications_read", "label": "Mark conversations read", "category": "Actions", "description": "Mark received Communications linked to the enrolled record as seen.", "default_config": {}, "authoring_tier": "advanced"},
@@ -1045,6 +1045,11 @@ def node_catalog(*, primary_doctype: str | None = None, execution_user: str | No
 		node["available"], node["unavailable_reason"] = _authoring_availability(
 			node["type"], primary_doctype, execution_user
 		)
+	# WF-08: a new Send email step goes to the enrolled record's own e-mail, not an empty fixed value.
+	if email_field := default_email_field(primary_doctype):
+		for node in catalog:
+			if node["type"] == "action.send_email":
+				node["default_config"]["recipient"] = {"kind": "record_field", "field": email_field}
 	plugin_nodes = json.loads(json.dumps(_get_plugin_nodes()))
 	for node in plugin_nodes:
 		node.setdefault("authoring_schema", {"required": []})
@@ -1054,6 +1059,20 @@ def node_catalog(*, primary_doctype: str | None = None, execution_user: str | No
 		node.setdefault("unavailable_reason", None)
 	catalog.extend(plugin_nodes)
 	return catalog
+
+
+def default_email_field(primary_doctype: str | None) -> str | None:
+	"""The record's own e-mail field, used as the default Send email recipient."""
+	if not primary_doctype:
+		return None
+	try:
+		meta = frappe.get_meta(primary_doctype)
+	except frappe.DoesNotExistError:
+		return None
+	for fieldname in ("email_id", "contact_email", "email", "email_address"):
+		if meta.has_field(fieldname):
+			return fieldname
+	return None
 
 
 def workflow_object_profile(primary_doctype: str | None) -> dict:

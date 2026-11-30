@@ -205,7 +205,7 @@ function enrollmentTriggerCardCount(node: WorkflowNode) {
 
 /** Keep React Flow rendering and automatic layout on the same node width. */
 export function workflowNodeVisualWidth(node: WorkflowNode): number {
-	if (['trigger.document_insert', 'trigger.document_change', 'trigger.event', 'trigger.any'].includes(node.type)) {
+	if (['trigger.manual', 'trigger.document_insert', 'trigger.document_change', 'trigger.event', 'trigger.any'].includes(node.type)) {
 		// Every enrollment trigger is a real canvas card and the final slot is the
 		// Add trigger card. Do not cap this width: a cap creates an inner scrollbar
 		// that cuts through the derived convergence line. React Flow already owns
