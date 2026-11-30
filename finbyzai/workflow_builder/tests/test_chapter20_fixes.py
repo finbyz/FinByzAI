@@ -222,3 +222,20 @@ class TestAsanaMapping(IntegrationTestCase):
 		], "edges": [{"id": "e", "source": "t", "source_handle": "default", "target": "a"}]}
 		codes = {issue["code"] for issue in validate_graph(graph, primary_doctype="Lead")["issues"] if issue.get("node_id") == "a"}
 		self.assertFalse(codes & {"MISSING_ASANA_FIELDS", "INVALID_ASANA_PAYLOAD", "MISSING_REQUIRED_CONFIG"})
+
+
+class TestWorkflowTemplates(IntegrationTestCase):
+	"""WF-02: save a workflow as a template and start a new workflow from it."""
+
+	def test_save_and_start_from_template(self):
+		import json
+
+		from finbyzai.workflow_builder import api
+		from finbyzai.workflow_builder.template import save_workflow_as_template
+
+		frappe.set_user("Administrator")
+		source = create_workflow_record("Template source", "Lead", trigger_type="trigger.document_insert")
+		saved = save_workflow_as_template(source["workflow"], f"WF02 {frappe.generate_hash(length=6)}", "Marketing")
+		created = api.create_workflow_from_template(json.dumps({"idempotency_key": frappe.generate_hash(length=20), "payload": {"id": saved["name"], "title": "From template"}}))
+		self.assertEqual(frappe.db.get_value("Automation Workflow", created["workflow"], "title"), "From template")
+		self.assertEqual(get_workflow_draft(created["workflow"])["draft"]["graph"]["nodes"][0]["type"], "trigger.document_insert")

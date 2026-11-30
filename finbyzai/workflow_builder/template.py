@@ -156,3 +156,32 @@ def load_template(template_name: str) -> tuple[Any, dict]:
 		settings_value=template.settings_json or {},
 	)
 	return template, values
+
+
+def save_workflow_as_template(workflow_name: str, title: str, category: str = "Marketing", description: str = "") -> dict:
+	"""WF-02: save the current draft of a workflow as a reusable template."""
+	from .authoring import get_workflow_draft
+
+	workflow = frappe.get_doc("Automation Workflow", workflow_name)
+	workflow.check_permission("read")
+	draft = get_workflow_draft(workflow.name)["draft"]
+	values = validate_template_values(
+		title=title,
+		category=category,
+		description=description,
+		primary_doctype=workflow.primary_doctype,
+		graph_value=draft["graph"],
+		settings_value=draft.get("settings") or {},
+	)
+	template = frappe.get_doc(
+		{
+			"doctype": "Automation Workflow Template",
+			"title": values["title"],
+			"category": values["category"],
+			"description": values["description"],
+			"primary_doctype": values["primary_doctype"],
+			"graph_json": canonical_json(values["graph"]),
+			"settings_json": canonical_json(values["settings"]),
+		}
+	).insert()
+	return {"name": template.name, "title": template.title}

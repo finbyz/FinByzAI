@@ -522,9 +522,10 @@ def create_workflow_from_template(envelope: str):
 	from .template import load_template
 	template, values = load_template(template_name)
 	result = authoring.create_workflow_record(
-		title=f"Copy of {template.title}"[:140],
+		title=str(payload.get("title") or f"Copy of {template.title}")[:140],
 		primary_doctype=template.primary_doctype,
 		description=template.description or "",
+		folder=payload.get("folder") or "",
 		idempotency_key=data.get("idempotency_key"),
 		operation="template",
 		source=template.name,
@@ -535,6 +536,15 @@ def create_workflow_from_template(envelope: str):
 		result["workflow"], result["draft_revision"], values["graph"], values["settings"], "template"
 	)
 	return {**result, **saved}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_as_template(workflow_id: str, title: str, category: str = "Marketing", description: str = ""):
+	"""WF-02: "Save as workflow template" from the editor."""
+	registry.require_builder()
+	from .template import save_workflow_as_template
+
+	return save_workflow_as_template(workflow_id, title, category, description)
 
 
 @frappe.whitelist()
