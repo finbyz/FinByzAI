@@ -328,11 +328,16 @@ class KnowledgeBase(Document):
 
 def _get_provider_api_key(kb: KnowledgeBase):
     """Return the plaintext API key for the KB's LLM provider, or None."""
+    return _get_llm_provider_key(kb.provider)
+
+
+def _get_llm_provider_key(provider_name):
+    """Return the plaintext API key of an LLM Provider, or None."""
     try:
-        if not kb.provider:
+        if not provider_name:
             return None
-        provider = frappe.get_doc("LLM Provider", kb.provider)
-        return provider.get_password("api_key")
+        provider = frappe.get_doc("LLM Provider", provider_name)
+        return provider.get_password("api_key", raise_exception=False)
     except Exception:
         return None
 
@@ -376,10 +381,12 @@ def _get_embeddings(kb: KnowledgeBase):
             f"Please select a model with 'Is Embedding Model' enabled on the Knowledge Base."
         )
 
+    # The embedding class is chosen by the model's provider, so its key must come
+    # from that provider too. The KB's own Provider is only a fallback.
     return create_embedding(
         llm_doc.provider or "",
         model=llm_doc.name,
-        api_key=_get_provider_api_key(kb),
+        api_key=_get_llm_provider_key(llm_doc.provider) or _get_provider_api_key(kb),
     )
 
 
