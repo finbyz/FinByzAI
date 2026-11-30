@@ -106,7 +106,8 @@ class PublishTest(TestCase):
 				patch.object(authoring, "publish_workflow", return_value=published), \
 				patch.object(engine, "move_runs_to_version", return_value={"moved": 3, "failed": 0, "re_enrolled": 0}) as move, \
 				patch.object(engine, "resume_held_tokens", return_value=5) as resume, \
-				patch.object(authoring, "change_workflow_state", return_value={"status": "ACTIVE"}) as change:
+				patch.object(authoring, "change_workflow_state", return_value={"status": "ACTIVE"}) as change, \
+				patch.object(api.existing_enrollment, "queue_after_publish", return_value=None):
 			return api.publish(), move, resume, change
 
 	def test_publishing_a_new_version_moves_paused_records_to_it(self):

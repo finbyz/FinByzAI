@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_datetime, getdate
+from frappe.utils import add_to_date, cint, flt, get_datetime, getdate, now_datetime, nowdate
 
 from .constants import (
 	MAX_CONDITION_DEPTH,
@@ -331,6 +331,11 @@ def _count_predicates(expression: Any) -> int:
 	return count
 
 
+TEXT_MATCH_OPERATORS = ("starts_with", "not_starts_with", "ends_with")
+# "in the last N days", "more than N days ago", "in the next N days" (WF-13).
+RELATIVE_DATE_OPERATORS = ("in_last_days", "more_than_days_ago", "in_next_days")
+
+
 def validate_expression(expression: Any, path: str = "expression", depth: int = 0) -> list[dict]:
 	if not expression:
 		return []
@@ -377,6 +382,9 @@ def validate_expression(expression: Any, path: str = "expression", depth: int = 
 		"contains_none",
 		"is_set",
 		"is_not_set",
+		*TEXT_MATCH_OPERATORS,
+		"between",
+		*RELATIVE_DATE_OPERATORS,
 	}:
 		return [_issue("INVALID_CONDITION_OPERATOR", "Unsupported condition operator", f"{path}.operator")]
 	operator = expression.get("operator")
@@ -385,6 +393,17 @@ def validate_expression(expression: Any, path: str = "expression", depth: int = 
 		return []
 	if value is None:
 		return [_issue("MISSING_CONDITION_VALUE", "Choose a comparison value", f"{path}.value")]
+	# WF-13: the same operators as segment filters.
+	if operator == "between":
+		if not isinstance(value, list) or len(value) != 2 or any(item in (None, "") or isinstance(item, (dict, list)) for item in value):
+			return [_issue("INVALID_CONDITION_VALUE", "Enter a from and a to value", f"{path}.value")]
+		return []
+	if operator in RELATIVE_DATE_OPERATORS:
+		if isinstance(value, bool) or not str(value).strip().isdigit() or not 0 < cint(value) <= 3650:
+			return [_issue("INVALID_CONDITION_VALUE", "Enter a number of days between 1 and 3650", f"{path}.value")]
+		return []
+	if operator in TEXT_MATCH_OPERATORS and (not isinstance(value, str) or not value):
+		return [_issue("MISSING_CONDITION_VALUE", "Enter text to compare", f"{path}.value")]
 	if operator in {"in", "not_in", "contains_any", "contains_all", "contains_none"}:
 		if not isinstance(value, list):
 			return [_issue("INVALID_CONDITION_VALUE", "This operator requires a list value", f"{path}.value")]
@@ -612,9 +631,8 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 				if not valid_window:
 					issues.append(_issue("INVALID_TRIGGER_MATCH_WINDOW", "The time window must be between 1 and 8760 hours", f"{path}.config.match_window_hours", node_id))
 			legacy_mixed_mode = node_version < 2
-			allowed_trigger_types = {"trigger.document_insert", "trigger.document_change", "trigger.event"}
-			if legacy_mixed_mode:
-				allowed_trigger_types.add("trigger.filter_criteria")
+			# WF-13: "Record fulfils criteria" can be combined with the other triggers.
+			allowed_trigger_types = {"trigger.document_insert", "trigger.document_change", "trigger.event", "trigger.filter_criteria"}
 			minimum_groups = 2 if legacy_mixed_mode else 1
 			if not isinstance(triggers, list) or len(triggers) < minimum_groups or len(triggers) > 20:
 				issues.append(_issue("INVALID_TRIGGER_GROUP_COUNT", f"Add between {minimum_groups} and twenty enrollment triggers", f"{path}.config.triggers", node_id))
@@ -637,7 +655,7 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 						issues.append(_issue("DUPLICATE_TRIGGER_GROUP", "This trigger is identical to an earlier OR trigger; change its filters or remove it", trigger_path, node_id))
 					seen_trigger_signatures.add(signature)
 					if entry_type not in allowed_trigger_types:
-						issues.append(_issue("INVALID_TRIGGER_GROUP_TYPE", "Event mode supports record-created, record-changed, or installed business events; use Filter mode for criteria enrollment", f"{trigger_path}.type", node_id))
+						issues.append(_issue("INVALID_TRIGGER_GROUP_TYPE", "Choose record created, record changed, record fulfils criteria, or an installed business event", f"{trigger_path}.type", node_id))
 						continue
 					issues.extend(validate_expression(entry_config.get("condition"), f"{trigger_path}.config.condition"))
 					if entry_type == "trigger.filter_criteria" and not entry_config.get("condition"):
@@ -1344,6 +1362,25 @@ def _condition_value_is_set(record: Any, fieldname: str, value: Any) -> bool:
 	return True
 
 
+def _relative_date_matches(value: Any, operator: str, days: int) -> bool:
+	"""Compare a Date or Datetime value with today (WF-13). Date-only values compare whole days."""
+	if value in (None, "") or days <= 0:
+		return False
+	try:
+		date_only = (isinstance(value, date) and not isinstance(value, datetime)) or (isinstance(value, str) and len(value.strip()) == 10)
+		moment = getdate(value) if date_only else get_datetime(value)
+	except Exception:
+		return False
+	if not moment:
+		return False
+	now = getdate(nowdate()) if date_only else now_datetime()
+	if operator == "in_last_days":
+		return add_to_date(now, days=-days) <= moment <= now
+	if operator == "more_than_days_ago":
+		return moment < add_to_date(now, days=-days)
+	return now <= moment <= add_to_date(now, days=days)
+
+
 def evaluate_expression(expression: Any, record: Any, outputs: dict[str, Any] | None = None) -> bool:
 	if not expression:
 		return True
@@ -1383,6 +1420,23 @@ def evaluate_expression(expression: Any, record: Any, outputs: dict[str, Any] | 
 		if operator == "contains_all":
 			return right_values.issubset(left_values)
 		return left_values.isdisjoint(right_values)
+	if operator in TEXT_MATCH_OPERATORS:
+		text, needle = str(left or "").casefold(), str(right or "").casefold()
+		if operator == "ends_with":
+			return bool(needle) and text.endswith(needle)
+		matched = bool(needle) and text.startswith(needle)
+		return matched if operator == "starts_with" else not matched
+	if operator in RELATIVE_DATE_OPERATORS:
+		return _relative_date_matches(left, operator, cint(right))
+	if operator == "between":
+		if left in (None, "") or not isinstance(right, list) or len(right) != 2:
+			return False
+		low_left, low = _normalize_compare(left, right[0])
+		_, high = _normalize_compare(left, right[1])
+		try:
+			return low <= low_left <= high
+		except TypeError:
+			return False
 	left, right = _normalize_compare(left, right)
 	if operator == "eq":
 		return left == right

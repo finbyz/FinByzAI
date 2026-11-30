@@ -71,6 +71,7 @@ export interface WorkflowSettings {
   read_mode?: 'CURRENT' | 'ENROLLMENT_SNAPSHOT'
   unenroll_when_ineligible?: boolean
   allow_manual_enrollment?: boolean
+  enroll_existing_on_publish?: boolean
   exit_on_unsubscribe?: string[]
   goal_events?: string[]
   exit_when_leaves_segment?: string[]

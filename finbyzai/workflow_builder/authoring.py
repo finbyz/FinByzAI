@@ -105,6 +105,8 @@ def _normalized_settings(settings_value: Any) -> dict:
 	settings["read_mode"] = str(settings.get("read_mode") or "CURRENT").upper()
 	settings["unenroll_when_ineligible"] = bool(cint(settings.get("unenroll_when_ineligible")))
 	settings["allow_manual_enrollment"] = bool(cint(settings.get("allow_manual_enrollment")))
+	# WF-12: on publish, also enrol records that already meet a condition trigger.
+	settings["enroll_existing_on_publish"] = bool(cint(settings.get("enroll_existing_on_publish")))
 	# WF-48: leave when the person unsubscribes from a mailing type or leaves a segment.
 	for key in ("exit_on_unsubscribe", "exit_when_leaves_segment"):
 		values = settings.get(key)

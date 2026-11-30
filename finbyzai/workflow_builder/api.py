@@ -12,7 +12,7 @@ from frappe.email.email_body import get_formatted_html
 from frappe.query_builder.functions import Count, JSONValue
 from frappe.utils import cint, validate_email_address
 
-from . import authoring, bulk, collaboration, emailing, engine, events, external, folders, observability, registry, webhooks
+from . import authoring, bulk, collaboration, emailing, engine, events, existing_enrollment, external, folders, observability, registry, webhooks
 from .configuration import (
 	ai_actions_enabled,
 	automation_enabled,
@@ -876,6 +876,22 @@ def publish(envelope=None, workflow_id=None, draft_revision=None, activate=1, re
 		result["status"] = authoring.change_workflow_state(result["workflow_id"], "ACTIVE").get("status", "ACTIVE")
 	if result.get("status") == "ACTIVE":
 		result["released_tokens"] = engine.resume_held_tokens(result["workflow_id"])
+		# WF-12: enrol records that already meet the trigger, when the workflow asks for it.
+		if active_version and active_version != previous_version:
+			if queued := existing_enrollment.queue_after_publish(result["workflow_id"], active_version):
+				result["existing_enrollment"] = queued
+	return result
+
+
+@frappe.whitelist(methods=["GET"])
+def preview_existing_enrollment(workflow_id=None):
+	"""WF-12: how many existing records meet the draft's condition triggers, for the publish dialog."""
+	registry.require_publisher()
+	workflow = frappe.get_doc("Automation Workflow", workflow_id)
+	workflow.check_permission("read")
+	draft = authoring.get_workflow_draft(workflow.name)["draft"]
+	result = existing_enrollment.matching_records(workflow.name, workflow.primary_doctype, draft["graph"], workflow.execution_user)
+	result.pop("names", None)
 	return result
 
 

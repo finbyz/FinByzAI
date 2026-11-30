@@ -82,3 +82,68 @@ class TestSendEmailDefaultRecipient(IntegrationTestCase):
 	def test_new_send_email_step_goes_to_the_record_email(self):
 		step = next(node for node in node_catalog(primary_doctype="Lead") if node["type"] == "action.send_email")
 		self.assertEqual(step["default_config"]["recipient"], {"kind": "record_field", "field": "email_id"})
+
+
+class TestConditionOperators(IntegrationTestCase):
+	"""WF-13: the same operators as segment filters."""
+
+	def check(self, operator, value, record):
+		from finbyzai.workflow_builder.schema import evaluate_expression, validate_expression
+
+		expression = {"kind": "predicate", "field": "f", "operator": operator, "value": value}
+		self.assertEqual(validate_expression(expression), [])
+		return evaluate_expression(expression, frappe._dict(record))
+
+	def test_text_operators(self):
+		self.assertTrue(self.check("starts_with", "meg", {"f": "Megasol AG"}))
+		self.assertFalse(self.check("not_starts_with", "meg", {"f": "Megasol AG"}))
+		self.assertTrue(self.check("ends_with", " ag", {"f": "Megasol AG"}))
+
+	def test_between_and_relative_dates(self):
+		from frappe.utils import add_days, nowdate
+
+		self.assertTrue(self.check("between", [10, 20], {"f": 15}))
+		self.assertFalse(self.check("between", [10, 20], {"f": 25}))
+		self.assertTrue(self.check("in_last_days", 30, {"f": add_days(nowdate(), -5)}))
+		self.assertFalse(self.check("in_last_days", 3, {"f": add_days(nowdate(), -5)}))
+		self.assertTrue(self.check("more_than_days_ago", 3, {"f": add_days(nowdate(), -5)}))
+		self.assertTrue(self.check("in_next_days", 7, {"f": add_days(nowdate(), 2)}))
+
+	def test_invalid_values_are_reported(self):
+		from finbyzai.workflow_builder.schema import validate_expression
+
+		self.assertTrue(validate_expression({"kind": "predicate", "field": "f", "operator": "between", "value": [1]}))
+		self.assertTrue(validate_expression({"kind": "predicate", "field": "f", "operator": "in_last_days", "value": "x"}))
+
+	def test_criteria_trigger_can_be_combined_with_other_triggers(self):
+		from finbyzai.workflow_builder.schema import empty_graph, validate_graph
+
+		graph = empty_graph("Lead", "trigger.any")
+		graph["nodes"][0]["type_version"] = 2
+		graph["nodes"][0]["config"] = {"triggers": [
+			{"id": "t1", "type": "trigger.filter_criteria", "config": {"condition": {"kind": "predicate", "field": "status", "operator": "eq", "value": "Open"}}},
+			{"id": "t2", "type": "trigger.document_insert", "config": {"condition": None}},
+		]}
+		codes = {issue["code"] for issue in validate_graph(graph, primary_doctype="Lead")["issues"]}
+		self.assertNotIn("INVALID_TRIGGER_GROUP_TYPE", codes)
+
+
+class TestEnrollExistingOnPublish(IntegrationTestCase):
+	"""WF-12: count the records that already meet a condition trigger."""
+
+	def test_records_meeting_the_criteria_are_counted(self):
+		from finbyzai.workflow_builder.existing_enrollment import matching_records
+
+		marker = frappe.generate_hash(length=8)
+		for index in range(3):
+			frappe.get_doc({"doctype": "Contact", "first_name": f"WF12 {marker} {index}", "designation": marker if index < 2 else "other"}).insert(ignore_permissions=True)
+		graph = {"start_node_id": "t", "nodes": [{"id": "t", "type": "trigger.filter_criteria", "config": {"condition": {"kind": "predicate", "field": "designation", "operator": "eq", "value": marker}}}], "edges": []}
+		result = matching_records("", "Contact", graph, "Administrator")
+		self.assertTrue(result["supported"])
+		self.assertEqual(result["count"], 2)
+
+	def test_workflows_without_condition_triggers_are_not_offered(self):
+		from finbyzai.workflow_builder.existing_enrollment import matching_records
+
+		graph = {"start_node_id": "t", "nodes": [{"id": "t", "type": "trigger.manual", "config": {}}], "edges": []}
+		self.assertFalse(matching_records("", "Contact", graph, "Administrator")["supported"])

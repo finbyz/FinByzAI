@@ -1,9 +1,9 @@
-import { AlertCircle, FilePlus2, RefreshCw, Search, X } from 'lucide-react'
+import { AlertCircle, DatabaseZap, FilePlus2, RefreshCw, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { BusinessEventType } from '../types'
 
 export interface EnrollmentTriggerChoice {
-	type: 'trigger.document_insert' | 'trigger.document_change' | 'trigger.event'
+	type: 'trigger.document_insert' | 'trigger.document_change' | 'trigger.filter_criteria' | 'trigger.event'
 	topic?: string
 }
 
@@ -27,7 +27,7 @@ export function EnrollmentTriggerChooser({ primaryDoctype, events, loading, erro
 	const normalizedSearch = search.trim().toLocaleLowerCase()
 	const filteredEvents = useMemo(() => events.filter((event) => !normalizedSearch || searchableEvent(event).includes(normalizedSearch)), [events, normalizedSearch])
 	const categories = useMemo(() => Array.from(new Set(filteredEvents.map((event) => event.category))), [filteredEvents])
-	const recordChoicesVisible = allowRecordEvents && (!normalizedSearch || `${primaryDoctype} created changed record`.toLocaleLowerCase().includes(normalizedSearch))
+	const recordChoicesVisible = allowRecordEvents && (!normalizedSearch || `${primaryDoctype} created changed record fulfils criteria filter`.toLocaleLowerCase().includes(normalizedSearch))
 
 	return <section className="enrollment-trigger-chooser nodrag nopan nowheel" role="dialog" aria-label="Choose an enrollment trigger" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
 		<header className="enrollment-trigger-chooser__header">
@@ -43,6 +43,8 @@ export function EnrollmentTriggerChooser({ primaryDoctype, events, loading, erro
 				<span>Record</span>
 				<button type="button" onClick={() => onChoose({ type: 'trigger.document_insert' })}><FilePlus2 size={15} /><span><strong>{primaryDoctype} created</strong><small>Enroll only when a new record is created after publication.</small></span></button>
 				<button type="button" onClick={() => onChoose({ type: 'trigger.document_change' })}><RefreshCw size={15} /><span><strong>{primaryDoctype} changed</strong><small>Enroll when the record changes; watched fields and filters are optional.</small></span></button>
+				{/* WF-13: enrol as soon as a new or changed record meets the field criteria. */}
+				<button type="button" onClick={() => onChoose({ type: 'trigger.filter_criteria' })}><DatabaseZap size={15} /><span><strong>{primaryDoctype} fulfils criteria</strong><small>Enroll when a new or changed record meets the field filters you set.</small></span></button>
 			</div>}
 			{loading && <div className="enrollment-trigger-chooser__state" role="status"><span className="spinner" />Loading installed events…</div>}
 			{!loading && error && <div className="enrollment-trigger-chooser__state" role="alert"><AlertCircle size={14} /><span>{error}</span><button type="button" onClick={onRetry}>Retry</button></div>}

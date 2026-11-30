@@ -593,6 +593,7 @@ _SET_OPERATORS = {"is_set", "is_not_set"}
 _CONDITION_OPERATORS = {
 	"eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains",
 	"contains_any", "contains_all", "contains_none", "is_set", "is_not_set",
+	"starts_with", "not_starts_with", "ends_with", "between", "in_last_days", "more_than_days_ago", "in_next_days",
 }
 _OPERATOR_SYNONYMS = {
 	"is": "eq", "equals": "eq", "equal": "eq", "==": "eq", "=": "eq",

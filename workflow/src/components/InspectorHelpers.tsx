@@ -153,10 +153,14 @@ function operatorsFor(field?: FieldCatalogItem) {
   }
   const operators: Array<readonly [string, string]> = [...equalityOperators]
   if (['Int', 'Float', 'Currency', 'Percent', 'Date', 'Datetime', 'Time'].includes(fieldtype || '')) {
-    operators.push(['gt', 'is greater than'], ['gte', 'is at least'], ['lt', 'is less than'], ['lte', 'is at most'])
+    operators.push(['gt', 'is greater than'], ['gte', 'is at least'], ['lt', 'is less than'], ['lte', 'is at most'], ['between', 'is between'])
   }
-  if (['Data', 'Small Text', 'Text', 'Long Text'].includes(fieldtype || '')) {
-    operators.push(['contains', 'contains'], ['not_contains', 'does not contain'])
+  // WF-13: relative dates, as in segment filters.
+  if (['Date', 'Datetime'].includes(fieldtype || '')) {
+    operators.push(['in_last_days', 'is in the last … days'], ['more_than_days_ago', 'is more than … days ago'], ['in_next_days', 'is in the next … days'])
+  }
+  if (!fieldtype || ['Data', 'Small Text', 'Text', 'Long Text', 'Link', 'Select', 'Phone', 'Read Only'].includes(fieldtype)) {
+    operators.push(['contains', 'contains'], ['not_contains', 'does not contain'], ['starts_with', 'starts with'], ['not_starts_with', 'does not start with'], ['ends_with', 'ends with'])
   }
   operators.push(['in', 'is any of'], ['not_in', 'is none of'], ...setOperatorsFor(field))
   return operators
@@ -232,10 +236,12 @@ export function ConditionExpressionEditor({ expression, fields, primaryDoctype, 
 		  <div className="flex items-center justify-between"><span className="text-light text-[9px] font-bold uppercase tracking-wider">Condition</span>{onRemove && <button type="button" className="icon-button !size-7 hover:!text-red-600" onClick={onRemove} aria-label="Remove condition"><Trash2 size={13} /></button>}</div>
 		  {outputNodes.length > 0 && <select className={inputClass} aria-label="Condition data source" value={outputSource ? 'node_output' : 'record_field'} onChange={(event) => event.target.value === 'node_output' ? patch({ field: '', source: { kind: 'node_output', node_id: '', path: '' }, operator: 'eq', value: null }) : patch({ source: undefined, field: '', operator: 'eq', value: null })}><option value="record_field">Enrolled record field</option><option value="node_output">Earlier action output</option></select>}
 		  {outputSource ? <div className="grid gap-1.5 sm:grid-cols-2"><select className={inputClass} value={outputSource.node_id} onChange={(event) => { const selected = outputNodes.find((node) => node.id === event.target.value); patch({ source: { kind: 'node_output', node_id: event.target.value, path: nodeOutputPaths(selected, outputPaths)[0] || '' } }) }}><option value="">Choose earlier action</option>{outputNodes.map((node) => <option value={node.id} key={node.id}>{nodeLabels[node.type] || node.type}</option>)}</select><input className={inputClass} list={selectedOutputNode ? `condition-output-${selectedOutputNode.id}` : undefined} value={outputSource.path} placeholder="Output path" onChange={(event) => patch({ source: { ...outputSource, path: event.target.value } })} />{selectedOutputNode && <datalist id={`condition-output-${selectedOutputNode.id}`}>{nodeOutputPaths(selectedOutputNode, outputPaths).map((path) => <option value={path} key={path} />)}</datalist>}</div> : <FieldPicker fields={fields} value={expression.field} onChange={(fieldname) => { const nextField = fields.find((field) => field.fieldname === fieldname); patch({ field: fieldname, source: undefined, operator: nextField?.fieldtype === 'Table MultiSelect' ? 'contains_any' : 'eq', value: nextField?.fieldtype === 'Table MultiSelect' ? [] : null }) }} />}
-          <select aria-label={`${selectedField?.label || 'Field'} condition operator`} className={inputClass} value={expression.operator} onChange={(event) => patch({ operator: event.target.value, value: ['in', 'not_in', 'contains_any', 'contains_all', 'contains_none'].includes(event.target.value) ? [] : null })}>
+          <select aria-label={`${selectedField?.label || 'Field'} condition operator`} className={inputClass} value={expression.operator} onChange={(event) => patch({ operator: event.target.value, value: ['in', 'not_in', 'contains_any', 'contains_all', 'contains_none'].includes(event.target.value) ? [] : event.target.value === 'between' ? ['', ''] : null })}>
             {operators.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </select>
-          {!['is_set', 'is_not_set'].includes(expression.operator) && <TypedValueInput field={selectedField} value={expression.value} onChange={(value) => patch({ value })} referenceDoctype={primaryDoctype} multiple={['in', 'not_in', 'contains_any', 'contains_all', 'contains_none'].includes(expression.operator)} />}
+          {expression.operator === 'between' && <div className="grid grid-cols-2 gap-2">{[0, 1].map((index) => { const range = Array.isArray(expression.value) ? expression.value : ['', '']; return <TypedValueInput key={index} field={selectedField} value={range[index] ?? ''} onChange={(value) => patch({ value: index === 0 ? [value, range[1] ?? ''] : [range[0] ?? '', value] })} referenceDoctype={primaryDoctype} /> })}</div>}
+          {['in_last_days', 'more_than_days_ago', 'in_next_days'].includes(expression.operator) && <div className="flex items-center gap-2"><input aria-label="Number of days" type="number" min={1} max={3650} className={inputClass} value={expression.value == null ? '' : String(expression.value)} onChange={(event) => patch({ value: event.target.value === '' ? null : Number(event.target.value) })} /><span className="text-muted text-[11px]">days</span></div>}
+          {!['is_set', 'is_not_set', 'between', 'in_last_days', 'more_than_days_ago', 'in_next_days'].includes(expression.operator) && <TypedValueInput field={selectedField} value={expression.value} onChange={(value) => patch({ value })} referenceDoctype={primaryDoctype} multiple={['in', 'not_in', 'contains_any', 'contains_all', 'contains_none'].includes(expression.operator)} />}
           {['is_set', 'is_not_set'].includes(expression.operator) && zeroRepresentsBlank(selectedField) && <p className="text-muted text-[10px] leading-4">Frappe stores a blank {selectedField?.fieldtype.toLowerCase()} as zero, so zero follows the blank path.</p>}
         </div>
       </div>

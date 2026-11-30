@@ -60,6 +60,13 @@ const conditionOperatorLabels: Record<string, string> = {
 	contains_none: 'contains none of',
 	is_set: 'is set',
 	is_not_set: 'is not set',
+	starts_with: 'starts with',
+	not_starts_with: 'does not start with',
+	ends_with: 'ends with',
+	between: 'is between',
+	in_last_days: 'is in the last (days)',
+	more_than_days_ago: 'is more than (days) ago',
+	in_next_days: 'is in the next (days)',
 }
 
 function conditionSummary(condition: Record<string, unknown> | undefined) {
@@ -219,6 +226,8 @@ function enrollmentCards(node: WorkflowNode, events: BusinessEventType[] = [], p
 				? `${primaryDoctype} created`
 				: String((entry as Record<string, unknown>).type || '') === 'trigger.document_change'
 					? `${primaryDoctype} changed`
+					: String((entry as Record<string, unknown>).type || '') === 'trigger.filter_criteria'
+						? `${primaryDoctype} fulfils criteria`
 					: String((entry as Record<string, unknown>).type || '') === 'trigger.event'
 						? eventLabel(String((((entry as Record<string, unknown>).config || {}) as Record<string, unknown>).event_topic || '')) || 'Choose an event'
 						: nodeLabels[String((entry as Record<string, unknown>).type || '') as NodeType] || 'Incomplete trigger',
@@ -344,7 +353,7 @@ export const EnrollmentBoundary = memo(({ data }: NodeProps<EnrollmentFlowNode>)
 		if (!canMutateCards || (blankIndex < 0 && cards.length >= 20)) return
 		const id = `trigger-${crypto.randomUUID()}`
 		const event = choice.type === 'trigger.event' ? eventTypes.find((item) => item.topic === choice.topic) : undefined
-		const entry: EnrollmentCardEntry = { id, type: choice.type, label: event?.label || (choice.type === 'trigger.document_insert' ? `${data.primaryDoctype} created` : choice.type === 'trigger.document_change' ? `${data.primaryDoctype} changed` : 'Choose an event'), config: choice.type === 'trigger.document_change' ? { watch_fields: [], condition: null } : choice.type === 'trigger.event' ? { event_topic: choice.topic || '', event_filter: null, condition: null } : { condition: null } }
+		const entry: EnrollmentCardEntry = { id, type: choice.type, label: event?.label || (choice.type === 'trigger.document_insert' ? `${data.primaryDoctype} created` : choice.type === 'trigger.document_change' ? `${data.primaryDoctype} changed` : choice.type === 'trigger.filter_criteria' ? `${data.primaryDoctype} fulfils criteria` : 'Choose an event'), config: choice.type === 'trigger.document_change' ? { watch_fields: [], condition: null } : choice.type === 'trigger.event' ? { event_topic: choice.topic || '', event_filter: null, condition: null } : { condition: null } }
 		updateCards(blankIndex >= 0 ? cards.map((candidate, index) => index === blankIndex ? entry : candidate) : [...cards, entry])
 		setChooserOpen(false)
 		actions.selectTrigger(node.id, id)
@@ -385,7 +394,7 @@ const WorkflowNodeCard = memo(({ data, selected }: NodeProps<WorkflowFlowNode>) 
 		  <summary title="More action options" aria-label={`More options for ${nodeLabels[node.type] || node.type}`}><Ellipsis size={14} /></summary>
 		  <div className="workflow-node-action-menu__popover">
 			<button type="button" onClick={(event) => { actions.beginCopy(node.id, 'action'); (event.currentTarget.closest('details') as HTMLDetailsElement).open = false }}><Copy size={13} />Copy action</button>
-			<button type="button" onClick={(event) => { actions.beginCopy(node.id, 'following'); (event.currentTarget.closest('details') as HTMLDetailsElement).open = false }}><Network size={13} />Copy all actions from here</button>
+			<button type="button" onClick={(event) => { actions.beginCopy(node.id, 'following'); (event.currentTarget.closest('details') as HTMLDetailsElement).open = false }}><Network size={13} />Duplicate branch (this step and all after it)</button>
 			<button type="button" disabled={!data.connected || workflowNodeSourceHandles(node).length !== 1} onClick={(event) => { data.beginMove?.(node.id); (event.currentTarget.closest('details') as HTMLDetailsElement).open = false }}><Move size={13} />Move action</button>
 		  </div>
 		</details>}
