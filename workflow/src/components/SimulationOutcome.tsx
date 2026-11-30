@@ -74,11 +74,12 @@ export function SimulationOutcome({ result, onSelectNode }: SimulationOutcomePro
               <span className="z-10 grid size-7 shrink-0 place-items-center rounded-full border border-magic-200 bg-magic-50 text-[10px] font-bold text-magic-600 dark:bg-magic-500/10">{index + 1}</span>
               <div className="min-w-0 flex-1 rounded-lg border border-[var(--border-color)] bg-white/60 p-3 backdrop-blur-md dark:bg-white/5">
                 <strong className="text-heading block text-[11px]">{entry.type}</strong>
-                <span className={`mt-1 inline-block rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase ${entry.status === 'FAILED' ? 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300' : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300'}`}>{entry.status}</span>
+                {/* WF-08: in a test run the test result is the only status, so labels never contradict. */}
+                {!entry.test_outcome && <span className={`mt-1 inline-block rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase ${entry.status === 'FAILED' ? 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300' : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300'}`}>{entry.status}</span>}
                 {entry.test_outcome && <span className={`ml-1 mt-1 inline-block rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase ${TEST_OUTCOME_STYLE[entry.test_outcome]}`}>{TEST_OUTCOME_LABEL[entry.test_outcome]}</span>}
                 {entry.test_note && <p className="text-muted mt-1 text-[9.5px] leading-4">{entry.test_note}</p>}
                 {entry.note && <p className={`mt-1 text-[9.5px] leading-4 ${entry.status === 'FAILED' ? 'text-red-600 dark:text-red-300' : 'text-amber-700 dark:text-amber-300'}`}>{entry.note}</p>}
-                <pre className="text-muted mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[9px] leading-4">{JSON.stringify(entry.output, null, 2)}</pre>
+                <details className="mt-1"><summary className="text-muted cursor-pointer text-[9px]">Technical details</summary><pre className="text-muted mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[9px] leading-4">{JSON.stringify(entry.output, null, 2)}</pre></details>
               </div>
             </li>
           ))}
