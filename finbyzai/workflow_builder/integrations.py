@@ -434,6 +434,7 @@ def capture_communication_event(doc, method=None) -> None:
 		"event_id": f"communication:{doc.name}:delivery:{delivery_status}",
 		"communication": doc.name,
 		"email_queue": email_queue,
+		"email_template": doc.get("email_template"),
 		"email_id": doc.get("message_id") or doc.name,
 		"email_type": doc.get("subject"),
 		"sender": doc.get("sender"),
@@ -477,6 +478,7 @@ def _capture_delivery_report(doc) -> bool:
 		"message_id",
 		"subject",
 		"sender",
+		"email_template",
 	]
 	outbound = frappe.db.get_value("Communication", correlation, fields, as_dict=True)
 	if not outbound:
@@ -502,6 +504,7 @@ def _capture_delivery_report(doc) -> bool:
 		"communication": outbound.name,
 		"delivery_report": doc.name,
 		"email_queue": email_queue,
+		"email_template": outbound.email_template,
 		"email_id": outbound.message_id or outbound.name,
 		"email_type": outbound.subject,
 		"sender": outbound.sender,
@@ -573,6 +576,7 @@ def capture_email_tracking_event(doc, method=None) -> None:
 				"subject",
 				"sender",
 				"message_id",
+				"email_template",
 			],
 			as_dict=True,
 		)
@@ -600,6 +604,7 @@ def capture_email_tracking_event(doc, method=None) -> None:
 		"tracking_event": doc.name,
 		"communication": communication_name or None,
 		"email_queue": email_queue,
+		"email_template": communication.get("email_template") if communication else None,
 		"email_id": communication.message_id if communication else doc.name,
 		"email_type": communication.subject if communication else None,
 		"sender": communication.sender if communication else None,

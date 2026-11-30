@@ -174,3 +174,51 @@ class TestWaitReasons(IntegrationTestCase):
 		with patch.object(frappe, "get_all", return_value=[]), patch.object(frappe.db, "get_value", return_value="PAUSED"):
 			engine._add_wait_reasons(run, graph, tokens)
 		self.assertTrue(tokens[0].wait_reason.startswith("Paused"))
+
+
+class TestAsanaMapping(IntegrationTestCase):
+	"""WF-44/45: Asana fields come from CRM values, not hand-written JSON."""
+
+	def test_mapped_fields_build_the_payload(self):
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import external
+
+		record = frappe._dict(doctype="Lead", name="CRM-LEAD-1", lead_name="Anna Muster", company_name="Solar AG", interest="Facade")
+		config = {
+			"project_gid": "P1",
+			"task_name": {"kind": "record_field", "field": "company_name"},
+			"notes": {"kind": "literal", "value": "Call back"},
+			"due_on": {"kind": "literal", "value": "2026-12-10"},
+			"add_record_link": 1,
+			"custom_fields": [{"gid": "F1", "value": {"kind": "record_field", "field": "interest"}}, {"gid": "F2", "value": {"kind": "literal", "value": "12"}}],
+		}
+		fields = {"data": [
+			{"gid": "F1", "name": "Interest", "resource_subtype": "enum", "enum_options": [{"gid": "O1", "name": "Roof"}, {"gid": "O2", "name": "facade"}]},
+			{"gid": "F2", "name": "kWp", "resource_subtype": "number"},
+		]}
+		with patch.object(external, "resolve_value", side_effect=lambda spec, record, outputs: spec.get("value") if spec.get("kind") == "literal" else record.get(spec.get("field"))), \
+				patch("asana_integration.client.list_project_custom_fields", return_value=fields):
+			payload = external._asana_mapped_fields(config, "create_task", record=record, outputs={})
+		self.assertEqual(payload["projects"], ["P1"])
+		self.assertEqual(payload["name"], "Solar AG")
+		self.assertEqual(payload["due_on"], "2026-12-10")
+		self.assertIn("Lead Anna Muster", payload["notes"])
+		self.assertEqual(payload["custom_fields"], {"F1": "O2", "F2": 12.0})
+
+	def test_unknown_choice_is_reported(self):
+		from finbyzai.workflow_builder import external
+		from finbyzai.workflow_builder.errors import AutomationError
+
+		with self.assertRaises(AutomationError):
+			external._asana_custom_field_value({"name": "Interest", "resource_subtype": "enum", "enum_options": [{"gid": "O1", "name": "Roof"}]}, "Garden")
+
+	def test_step_with_only_a_task_name_is_valid(self):
+		from finbyzai.workflow_builder.schema import validate_graph
+
+		graph = {"schema_version": 1, "primary_doctype": "Lead", "start_node_id": "t", "nodes": [
+			{"id": "t", "type": "trigger.manual", "type_version": 1, "position": {"x": 0, "y": 0}, "config": {}},
+			{"id": "a", "type": "action.asana", "type_version": 1, "position": {"x": 0, "y": 100}, "config": {"operation": "create_task", "task_name": {"kind": "literal", "value": "Follow up"}, "payload": {}}},
+		], "edges": [{"id": "e", "source": "t", "source_handle": "default", "target": "a"}]}
+		codes = {issue["code"] for issue in validate_graph(graph, primary_doctype="Lead")["issues"] if issue.get("node_id") == "a"}
+		self.assertFalse(codes & {"MISSING_ASANA_FIELDS", "INVALID_ASANA_PAYLOAD", "MISSING_REQUIRED_CONFIG"})

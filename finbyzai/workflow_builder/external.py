@@ -17,7 +17,7 @@ import frappe
 import requests
 import urllib3
 from frappe import _
-from frappe.utils import add_to_date, cint, get_datetime, now_datetime, validate_email_address
+from frappe.utils import add_to_date, cint, flt, get_datetime, getdate, now_datetime, validate_email_address
 
 from .configuration import external_actions_enabled
 from .emailing import resolve_email_content
@@ -635,16 +635,80 @@ def send_instagram_message(run, config: dict, *, record, outputs: dict[str, Any]
 	return {**result, "recipient_id": recipient_id}
 
 
+ASANA_MAPPED_KEYS = ("project_gid", "task_name", "notes", "due_on", "assignee", "custom_fields", "add_record_link")
+
+
+def _asana_value(spec, *, record, outputs):
+	value = resolve_value(spec, record=record, outputs=outputs) if isinstance(spec, dict) else spec
+	return value.strip() if isinstance(value, str) else value
+
+
+def _asana_custom_field_value(field: dict | None, value):
+	"""Convert a CRM value to what Asana expects for this custom field type."""
+	if field is None:
+		return value
+	kind = field.get("resource_subtype") or field.get("type")
+	if kind in {"enum", "multi_enum"}:
+		options = {str(option.get("name") or "").strip().casefold(): option.get("gid") for option in field.get("enum_options") or [] if option.get("enabled", True)}
+		values = value if isinstance(value, list) else [part for part in str(value).split(",")] if kind == "multi_enum" else [value]
+		gids = [options.get(str(item).strip().casefold()) or (str(item) if str(item).isdigit() else None) for item in values]
+		gids = [gid for gid in gids if gid]
+		if not gids:
+			raise AutomationError(_("Asana field {0} has no option {1}.").format(field.get("name"), value))
+		return gids if kind == "multi_enum" else gids[0]
+	if kind == "number":
+		return flt(value)
+	return str(value)
+
+
+def _asana_mapped_fields(config: dict, operation: str, *, record, outputs) -> dict:
+	payload: dict = {}
+	project = str(config.get("project_gid") or "").strip()
+	if project and operation == "create_task":
+		payload["projects"] = [project]
+	for key, target in (("task_name", "name"), ("notes", "notes"), ("assignee", "assignee")):
+		value = _asana_value(config.get(key), record=record, outputs=outputs)
+		if value not in (None, ""):
+			payload[target] = str(value)
+	due = _asana_value(config.get("due_on"), record=record, outputs=outputs)
+	if due not in (None, ""):
+		payload["due_on"] = str(getdate(due))
+	if cint(config.get("add_record_link")) and record is not None:
+		link = frappe.utils.get_url_to_form(record.doctype, record.name)
+		label = record.get("title") or record.get("lead_name") or record.get("full_name") or record.name
+		payload["notes"] = f"{payload.get('notes', '').rstrip()}\n\n{record.doctype} {label}: {link}".strip()
+	rows = [row for row in config.get("custom_fields") or [] if isinstance(row, dict) and str(row.get("gid") or "").strip()]
+	if rows:
+		fields = {}
+		if project:
+			from asana_integration import client as asana_client
+
+			fields = {str(field.get("gid")): field for field in (asana_client.list_project_custom_fields(project) or {}).get("data") or []}
+		custom = {}
+		for row in rows:
+			value = _asana_value(row.get("value"), record=record, outputs=outputs)
+			if value in (None, "", []):
+				continue
+			custom[str(row["gid"])] = _asana_custom_field_value(fields.get(str(row["gid"])), value)
+		if custom:
+			payload["custom_fields"] = custom
+	return payload
+
+
 def execute_asana(config: dict, *, record, outputs: dict[str, Any]) -> dict:
 	if "asana_integration" not in frappe.get_installed_apps():
 		raise AutomationError(_("The Asana Integration app is not installed."))
 	settings = frappe.get_cached_doc("Asana Settings")
 	if not settings.enabled or not settings.workspace_gid:
 		raise AutomationError(_("Asana Settings are disabled or incomplete."))
-	payload = _resolve_tree(config.get("payload") or {}, record=record, outputs=outputs)
-	if not isinstance(payload, dict) or not payload or len(json.dumps(payload, default=str)) > 128 * 1024:
-		raise AutomationError(_("Asana fields must be a non-empty JSON object no larger than 128 KiB."))
 	operation = str(config.get("operation") or "")
+	payload = _resolve_tree(config.get("payload") or {}, record=record, outputs=outputs)
+	if not isinstance(payload, dict):
+		payload = {}
+	# WF-44/45: fields mapped in the editor win over the advanced JSON payload.
+	payload.update(_asana_mapped_fields(config, operation, record=record, outputs=outputs))
+	if not payload or len(json.dumps(payload, default=str)) > 128 * 1024:
+		raise AutomationError(_("Enter at least a task name, or Asana fields no larger than 128 KiB."))
 	target_gid = str(_resolve_tree(config.get("target_gid"), record=record, outputs=outputs) or "").strip()
 	try:
 		from asana_integration import client as asana_client

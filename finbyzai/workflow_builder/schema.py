@@ -1050,8 +1050,16 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 			operation = str(config.get("operation") or "")
 			if operation not in {"create_task", "update_task", "create_subtask", "create_project"}:
 				issues.append(_issue("INVALID_ASANA_OPERATION", "Choose a supported Asana operation", f"{path}.config.operation", node_id))
-			if not isinstance(config.get("payload"), dict) or not config.get("payload"):
-				issues.append(_issue("INVALID_ASANA_PAYLOAD", "Asana fields must be a non-empty JSON object", f"{path}.config.payload", node_id))
+			mapped = any(
+				(isinstance(config.get(key), dict) and str(config[key].get("value") or config[key].get("field") or config[key].get("node_id") or "").strip())
+				for key in ("task_name", "notes", "due_on", "assignee")
+			) or bool(config.get("custom_fields"))
+			if config.get("payload") not in (None, {}) and not isinstance(config.get("payload"), dict):
+				issues.append(_issue("INVALID_ASANA_PAYLOAD", "Extra Asana fields must be a JSON object", f"{path}.config.payload", node_id))
+			elif not mapped and not config.get("payload"):
+				issues.append(_issue("MISSING_ASANA_FIELDS", "Enter at least a task name", f"{path}.config.task_name", node_id))
+			if operation in {"create_task", "create_subtask"} and not mapped and isinstance(config.get("payload"), dict) and config.get("payload") and not config["payload"].get("name"):
+				issues.append(_issue("MISSING_ASANA_FIELDS", "Enter a task name", f"{path}.config.task_name", node_id))
 			if operation in {"update_task", "create_subtask"}:
 				issues.extend(validate_value_spec(config.get("target_gid"), f"{path}.config.target_gid"))
 		definition = definitions.get(node_type, {}) if isinstance(node_type, str) else {}

@@ -156,9 +156,10 @@ BUSINESS_EVENT_CATALOG = [
 		"category": "Email",
 		"description": "An email provider reported a permanent delivery failure.",
 		"filter_fields": [
-			{"fieldname": "email_queue", "label": "Workflow email message", "fieldtype": "Data"},
+			{"fieldname": "email_template", "label": "Email", "fieldtype": "Link", "options": "Email Template"},
+			{"fieldname": "email_queue", "label": "Email Queue ID (technical)", "fieldtype": "Data"},
 			{"fieldname": "email_id", "label": "Specific email", "fieldtype": "Data"},
-			{"fieldname": "email_type", "label": "Email type", "fieldtype": "Data"},
+			{"fieldname": "email_type", "label": "Email subject", "fieldtype": "Data"},
 		],
 	},
 	{
@@ -167,9 +168,10 @@ BUSINESS_EVENT_CATALOG = [
 		"category": "Email",
 		"description": "An email provider reported a temporary delivery failure.",
 		"filter_fields": [
-			{"fieldname": "email_queue", "label": "Workflow email message", "fieldtype": "Data"},
+			{"fieldname": "email_template", "label": "Email", "fieldtype": "Link", "options": "Email Template"},
+			{"fieldname": "email_queue", "label": "Email Queue ID (technical)", "fieldtype": "Data"},
 			{"fieldname": "email_id", "label": "Specific email", "fieldtype": "Data"},
-			{"fieldname": "email_type", "label": "Email type", "fieldtype": "Data"},
+			{"fieldname": "email_type", "label": "Email subject", "fieldtype": "Data"},
 		],
 	},
 	{
@@ -178,9 +180,10 @@ BUSINESS_EVENT_CATALOG = [
 		"category": "Email",
 		"description": "The recipient or their provider reported the email as spam.",
 		"filter_fields": [
-			{"fieldname": "email_queue", "label": "Workflow email message", "fieldtype": "Data"},
+			{"fieldname": "email_template", "label": "Email", "fieldtype": "Link", "options": "Email Template"},
+			{"fieldname": "email_queue", "label": "Email Queue ID (technical)", "fieldtype": "Data"},
 			{"fieldname": "email_id", "label": "Specific email", "fieldtype": "Data"},
-			{"fieldname": "email_type", "label": "Email type", "fieldtype": "Data"},
+			{"fieldname": "email_type", "label": "Email subject", "fieldtype": "Data"},
 		],
 	},
 	{
@@ -189,9 +192,10 @@ BUSINESS_EVENT_CATALOG = [
 		"category": "Email",
 		"description": "A tracked link in an email was clicked.",
 		"filter_fields": [
-			{"fieldname": "email_queue", "label": "Workflow email message", "fieldtype": "Data"},
+			{"fieldname": "email_template", "label": "Email", "fieldtype": "Link", "options": "Email Template"},
+			{"fieldname": "email_queue", "label": "Email Queue ID (technical)", "fieldtype": "Data"},
 			{"fieldname": "email_id", "label": "Specific email", "fieldtype": "Data"},
-			{"fieldname": "email_type", "label": "Email type", "fieldtype": "Data"},
+			{"fieldname": "email_type", "label": "Email subject", "fieldtype": "Data"},
 			{"fieldname": "link_url", "label": "Clicked URL", "fieldtype": "Data"},
 		],
 	},
@@ -201,9 +205,10 @@ BUSINESS_EVENT_CATALOG = [
 		"category": "Email",
 		"description": "A tracked email-open event was received.",
 		"filter_fields": [
-			{"fieldname": "email_queue", "label": "Workflow email message", "fieldtype": "Data"},
+			{"fieldname": "email_template", "label": "Email", "fieldtype": "Link", "options": "Email Template"},
+			{"fieldname": "email_queue", "label": "Email Queue ID (technical)", "fieldtype": "Data"},
 			{"fieldname": "email_id", "label": "Specific email", "fieldtype": "Data"},
-			{"fieldname": "email_type", "label": "Email type", "fieldtype": "Data"},
+			{"fieldname": "email_type", "label": "Email subject", "fieldtype": "Data"},
 		],
 	},
 	{
@@ -212,7 +217,8 @@ BUSINESS_EVENT_CATALOG = [
 		"category": "Email",
 		"description": "An email recipient unsubscribed globally, from a record, or from a Lead topic.",
 		"filter_fields": [
-			{"fieldname": "email_queue", "label": "Workflow email message", "fieldtype": "Data"},
+			{"fieldname": "email_template", "label": "Email", "fieldtype": "Link", "options": "Email Template"},
+			{"fieldname": "email_queue", "label": "Email Queue ID (technical)", "fieldtype": "Data"},
 			{"fieldname": "email_id", "label": "Specific email", "fieldtype": "Data"},
 			{"fieldname": "email_type", "label": "Unsubscribe scope", "fieldtype": "Select", "options": "global\nrecord\ntopic"},
 			{"fieldname": "subscription_topic", "label": "Reach subscription topic", "fieldtype": "Link", "options": "Subscription Topic"},
@@ -465,7 +471,7 @@ NODE_CATALOG = [
 	{"type": "action.send_sms", "label": "Send SMS", "category": "External", "description": "Send a text message via Frappe SMS Settings.", "default_config": {"recipient": {"kind": "literal", "value": ""}, "message": {"kind": "literal", "value": ""}, "purpose": "workflow", "require_consent": 1}},
 	{"type": "action.webhook", "label": "Send webhook", "category": "External", "description": "POST signed JSON to an allowlisted HTTPS endpoint.", "default_config": {"integration_secret": "", "url": "", "payload": {}, "purpose": "workflow", "require_consent": 0}, "authoring_tier": "advanced"},
 	{"type": "action.instagram_message", "label": "Send Instagram message", "category": "External", "description": "Send a consent-aware Instagram Direct message through a controlled Meta endpoint.", "default_config": {"integration_secret": "", "url": "https://graph.facebook.com/v23.0/me/messages", "recipient_id": {"kind": "literal", "value": ""}, "message": {"kind": "literal", "value": ""}, "purpose": "workflow", "require_consent": 1}, "authoring_tier": "advanced"},
-	{"type": "action.asana", "label": "Asana task / project", "category": "External", "description": "Create or update Asana tasks, subtasks, and projects through the installed Asana integration.", "default_config": {"operation": "create_task", "target_gid": {"kind": "literal", "value": ""}, "payload": {"name": {"kind": "literal", "value": ""}}}, "authoring_tier": "advanced"},
+	{"type": "action.asana", "label": "Asana task / project", "category": "External", "description": "Create or update Asana tasks, subtasks, and projects through the installed Asana integration.", "default_config": {"operation": "create_task", "target_gid": {"kind": "literal", "value": ""}, "project_gid": "", "task_name": {"kind": "literal", "value": ""}, "notes": {"kind": "literal", "value": ""}, "add_record_link": 1, "custom_fields": [], "payload": {}}, "authoring_tier": "advanced"},
 	{"type": "end.complete", "label": "Complete (legacy)", "category": "Logic", "description": "Legacy explicit completion marker retained for existing workflows.", "default_config": {}, "authoring_hidden": 1},
 ]
 
@@ -517,7 +523,7 @@ NODE_AUTHORING_SCHEMAS = {
 	"action.send_sms": {"required": [{"path": "recipient", "label": "Recipient"}, {"path": "message", "label": "Message"}, {"path": "purpose", "label": "Consent purpose"}]},
 	"action.webhook": {"required": [{"path": "integration_secret", "label": "Integration secret"}, {"path": "url", "label": "HTTPS endpoint"}, {"path": "payload", "label": "JSON payload"}]},
 	"action.instagram_message": {"required": [{"path": "integration_secret", "label": "Integration secret"}, {"path": "url", "label": "Meta HTTPS endpoint"}, {"path": "recipient_id", "label": "Instagram recipient"}, {"path": "message", "label": "Message"}]},
-	"action.asana": {"required": [{"path": "operation", "label": "Operation"}, {"path": "payload", "label": "Asana fields"}]},
+	"action.asana": {"required": [{"path": "operation", "label": "Operation"}]},
 }
 
 

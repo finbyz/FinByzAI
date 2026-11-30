@@ -884,6 +884,47 @@ def publish(envelope=None, workflow_id=None, draft_revision=None, activate=1, re
 
 
 @frappe.whitelist(methods=["GET"])
+def list_asana_projects(search: str | None = None):
+	"""WF-44: projects of the configured Asana workspace, for the project picker."""
+	registry.require_builder()
+	if "asana_integration" not in frappe.get_installed_apps():
+		raise AutomationError(_("The Asana Integration app is not installed."))
+	from asana_integration import client as asana_client
+
+	settings = frappe.get_cached_doc("Asana Settings")
+	if not settings.enabled or not settings.workspace_gid:
+		raise AutomationError(_("Asana Settings are disabled or incomplete."))
+	needle = str(search or "").strip().casefold()
+	rows = (asana_client.list_projects(settings.workspace_gid) or {}).get("data") or []
+	return [
+		{"value": row.get("gid"), "label": row.get("name"), "description": row.get("gid")}
+		for row in rows
+		if isinstance(row, dict) and (not needle or needle in str(row.get("name") or "").casefold())
+	][:50]
+
+
+@frappe.whitelist(methods=["GET"])
+def list_asana_project_fields(project_gid: str):
+	"""WF-45: the custom fields of one Asana project, so CRM values can be mapped to them."""
+	registry.require_builder()
+	if "asana_integration" not in frappe.get_installed_apps():
+		raise AutomationError(_("The Asana Integration app is not installed."))
+	from asana_integration import client as asana_client
+
+	fields = (asana_client.list_project_custom_fields(str(project_gid or "").strip()) or {}).get("data") or []
+	return [
+		{
+			"gid": field.get("gid"),
+			"name": field.get("name"),
+			"type": field.get("resource_subtype") or field.get("type"),
+			"options": [option.get("name") for option in field.get("enum_options") or [] if option.get("enabled", True)],
+		}
+		for field in fields
+		if isinstance(field, dict) and field.get("gid")
+	]
+
+
+@frappe.whitelist(methods=["GET"])
 def preview_existing_enrollment(workflow_id=None):
 	"""WF-12: how many existing records meet the draft's condition triggers, for the publish dialog."""
 	registry.require_publisher()

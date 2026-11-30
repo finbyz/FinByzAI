@@ -613,6 +613,11 @@ def validate_bindings(graph: dict, execution_user: str, workflow_name: str | Non
 					issues.append({"severity": "error", "code": "REACH_NOT_INSTALLED", "node_id": node_id, "path": f"nodes.{node_id}.config.subscription_topic", "message": _("Finbyz Reach is required for email type consent checks.")})
 				elif not frappe.db.exists("Subscription Topic", {"name": subscription_topic, "disabled": 0, "category": ["in", ["Mailing Type", "System"]]}):
 					issues.append({"severity": "error", "code": "INVALID_SUBSCRIPTION_TOPIC", "node_id": node_id, "path": f"nodes.{node_id}.config.subscription_topic", "message": _("Choose an active mailing type or Transactional.")})
+			# WF-31: the step's email type must be the template's own type, or the send fails later.
+			if subscription_topic and config.get("email_template") and content_mode == "template" and frappe.db.has_column("Email Template", "custom_email_type"):
+				template_type = frappe.db.get_value("Email Template", config.get("email_template"), "custom_email_type") or ""
+				if template_type and template_type != subscription_topic:
+					issues.append({"severity": "error", "code": "EMAIL_TYPE_MISMATCH", "node_id": node_id, "path": f"nodes.{node_id}.config.subscription_topic", "message": _("This email is of type {0}. Choose {0} as the email type, or pick another email.").format(template_type)})
 			# Every workflow email needs exactly one email type (rule 4.1); without it the
 			# send guard cannot check consent. Checked once the shared policy schema exists.
 			if not str(config.get("subscription_topic") or "").strip() and "finbyzreach" in frappe.get_installed_apps():
@@ -658,6 +663,8 @@ def validate_bindings(graph: dict, execution_user: str, workflow_name: str | Non
 		if node_type == "action.asana":
 			try:
 				_validate_value_binding_tree(config.get("payload"), primary_doctype, execution_user)
+				_validate_value_binding_tree({key: config.get(key) for key in ("task_name", "notes", "due_on", "assignee") if config.get(key)}, primary_doctype, execution_user)
+				_validate_value_binding_tree([row.get("value") for row in config.get("custom_fields") or [] if isinstance(row, dict)], primary_doctype, execution_user)
 				if config.get("target_gid"):
 					_validate_value_binding(config.get("target_gid"), primary_doctype, execution_user)
 			except frappe.PermissionError as exc:
