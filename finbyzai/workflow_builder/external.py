@@ -367,7 +367,21 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 		from finbyzreach.consent import delivery_footer
 		language = record.get("language") or "de"
 		consent_urls = address_urls(recipient, subscription_topic, language=language)
-		if subscription_topic != "Transactional":
+		if content.get("content_mode") == "template":
+			# EM-11: render the template again with this recipient's links. Rendered
+			# without them, its own Unsubscribe block pointed nowhere ("#").
+			content = resolve_email_content(
+				config,
+				record=record,
+				outputs=outputs,
+				primary_doctype=run.record_doctype,
+				extra_context=consent_urls,
+			)
+			message = content["message"]
+		# EM-11: an email built with its own Unsubscribe link gets no second one.
+		# The footer is only the fallback for marketing content without that link,
+		# such as a quick email, so every marketing email can still be opted out of.
+		if subscription_topic != "Transactional" and consent_urls["unsubscribe_url"] not in message:
 			message = delivery_footer(message, consent_urls, language=language)
 	# Keep Communication and Email Queue atomic. Without the Communication link,
 	# a successfully delivered workflow email disappears from the record activity

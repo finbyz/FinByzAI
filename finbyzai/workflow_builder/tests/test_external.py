@@ -248,6 +248,90 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 
 		self.assertEqual(reason, "Lead unsubscribed")
 
+	def _marketing_send(self, config, contents):
+		"""Queue one marketing workflow email; returns the sent HTML and every content render."""
+		urls = {
+			"unsubscribe_url": "https://example.com/unsubscribe?x=1",
+			"email_preference_center_url": "https://example.com/preferences?x=1",
+		}
+		renders = []
+
+		def resolve(*_args, **kwargs):
+			renders.append(kwargs.get("extra_context"))
+			return contents(kwargs.get("extra_context"))
+
+		run = SimpleNamespace(record_doctype="Lead", record_name="LEAD-1")
+		policy = frappe._dict(available=True, consent_required=True)
+		with (
+			patch("finbyzai.workflow_builder.external.external_actions_enabled", return_value=True),
+			patch("finbyzai.workflow_builder.external.resolve_email_content", side_effect=resolve),
+			patch("finbyzreach.consent.policy_ready", return_value=True),
+			patch("finbyzreach.consent.email_policy", return_value=policy),
+			patch("finbyzreach.consent.add_list_headers"),
+			patch("finbyzai.workflow_builder.external._reach_recipient_exclusion", return_value=None),
+			patch("finbyzai.workflow_builder.external._native_email_recipient_exclusion", return_value=None),
+			patch("finbyzreach.subscription_preferences.address_urls", return_value=urls),
+			patch("finbyzai.workflow_builder.external._create_outbound_communication", return_value="COMM-1"),
+			patch(
+				"finbyzai.workflow_builder.external.decorate_workflow_email_links",
+				side_effect=lambda message, _communication: (message, 0),
+			),
+			patch.object(frappe.db, "set_value"),
+			patch.object(frappe, "sendmail", return_value=SimpleNamespace(name="QUEUE-1")) as sendmail,
+		):
+			queue_email(run, config, record={"language": "de"}, outputs={})
+		return sendmail.call_args.kwargs["content"], renders
+
+	def test_template_email_gets_its_own_working_unsubscribe_link_and_no_second_one(self):
+		"""EM-11: the template's Unsubscribe block gets this recipient's link; no system footer."""
+		config = {
+			"content_mode": "template",
+			"email_template": "Stammtisch DE",
+			"recipient": {"kind": "literal", "value": "person@example.com"},
+			"subscription_topic": "Stammtisch Newsletter",
+		}
+
+		def contents(extra_context):
+			href = (extra_context or {}).get("unsubscribe_url") or "#"
+			return {
+				"content_mode": "template",
+				"subject": "Hallo",
+				"message": f'<html><body><p>Hallo</p><a href="{href}">Abmelden</a></body></html>',
+				"raw_html": True,
+				"email_template": "Stammtisch DE",
+				"email_type": "Stammtisch Newsletter",
+			}
+
+		html, renders = self._marketing_send(config, contents)
+		self.assertEqual(renders[0], None)
+		self.assertEqual(renders[1]["unsubscribe_url"], "https://example.com/unsubscribe?x=1")
+		self.assertEqual(html.count("https://example.com/unsubscribe?x=1"), 1)
+		self.assertNotIn('href="#"', html)
+		self.assertNotIn("email-preferences", html)
+
+	def test_quick_email_without_unsubscribe_link_still_gets_one(self):
+		"""Marketing content without its own link (a quick email) keeps the footer fallback."""
+		config = {
+			"content_mode": "inline",
+			"recipient": {"kind": "literal", "value": "person@example.com"},
+			"subscription_topic": "Stammtisch Newsletter",
+		}
+
+		def contents(_extra_context):
+			return {
+				"content_mode": "inline",
+				"subject": "Hallo",
+				"message": "<p>Hallo</p>",
+				"raw_html": False,
+				"email_template": None,
+			}
+
+		html, renders = self._marketing_send(config, contents)
+		self.assertEqual(len(renders), 1)
+		self.assertIn("email-preferences", html)
+		self.assertEqual(html.count("https://example.com/unsubscribe?x=1"), 1)
+		self.assertIn("Abmelden", html)
+
 	def test_email_action_uses_rendered_template_and_returns_traceable_outputs(self):
 		run = SimpleNamespace(record_doctype="Lead", record_name="LEAD-1")
 		config = {

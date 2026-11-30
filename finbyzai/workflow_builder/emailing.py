@@ -87,7 +87,7 @@ def _template_snapshot(template, subject_override: str | None = None) -> dict:
 	}
 
 
-def _render_snapshot(snapshot: dict, record) -> dict:
+def _render_snapshot(snapshot: dict, record, extra_context: dict | None = None) -> dict:
 	if "finbyzreach" in frappe.get_installed_apps():
 		from finbyzreach.email_template_builder.services import render_campaign_snapshot
 
@@ -97,22 +97,33 @@ def _render_snapshot(snapshot: dict, record) -> dict:
 		render_record = record
 		if isinstance(record, dict) and not callable(getattr(record, "as_dict", None)):
 			render_record = dict(record)
-		return dict(render_campaign_snapshot(snapshot["subject"], snapshot["html"], render_record))
+		return dict(
+			render_campaign_snapshot(
+				snapshot["subject"], snapshot["html"], render_record, extra_context=extra_context or None
+			)
+		)
 	values = frappe._dict(record.as_dict() if hasattr(record, "as_dict") else dict(record or {}))
-	context = frappe._dict({**values, "doc": values})
+	context = frappe._dict({**values, "doc": values, **(extra_context or {})})
 	return {
 		"subject": frappe.render_template(snapshot["subject"], context),
 		"html": frappe.render_template(snapshot["html"], context),
 	}
 
 
-def resolve_email_content(config: dict, *, record, outputs: dict[str, Any], primary_doctype: str) -> dict:
+def resolve_email_content(
+	config: dict,
+	*,
+	record,
+	outputs: dict[str, Any],
+	primary_doctype: str,
+	extra_context: dict | None = None,
+) -> dict:
 	content_mode = str(config.get("content_mode") or ("template" if config.get("email_template") else "inline"))
 	if content_mode == "template":
 		template = get_email_template(config.get("email_template"), primary_doctype, check_permission=False)
 		override = resolve_value(config.get("subject_override"), record=record, outputs=outputs)
 		snapshot = _template_snapshot(template, str(override or "").strip() or None)
-		rendered = _render_snapshot(snapshot, record)
+		rendered = _render_snapshot(snapshot, record, extra_context)
 		return {
 			"content_mode": "template",
 			"email_template": template.name,
