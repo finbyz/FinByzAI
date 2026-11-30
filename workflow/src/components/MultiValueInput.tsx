@@ -8,6 +8,8 @@ interface MultiValueInputProps {
   loadOptions?: (search: string) => Promise<ComboboxOption[]>
   placeholder?: string
   ariaLabel?: string
+  /** Readable text for a stored value, for example an event name for its technical topic (WF-38). */
+  labelFor?: (value: string) => string
 }
 
 function normalize(values: string[]): string[] {
@@ -26,6 +28,7 @@ export function MultiValueInput({
   loadOptions,
   placeholder = 'Add a value…',
   ariaLabel = 'Multiple values',
+  labelFor,
 }: MultiValueInputProps) {
   const selected = useMemo(() => normalize(values), [values])
   const [draft, setDraft] = useState('')
@@ -57,8 +60,8 @@ export function MultiValueInput({
         <div className="flex flex-wrap gap-1.5" aria-label={`${ariaLabel} selected values`}>
           {selected.map((value) => (
             <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2 py-1 text-[10px] font-medium text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200" key={value}>
-              <span className="truncate">{value}</span>
-              <button type="button" className="grid size-4 shrink-0 place-items-center rounded-full hover:bg-brand-100 dark:hover:bg-brand-500/20" aria-label={`Remove ${value}`} onClick={() => remove(value)}><X size={10} /></button>
+              <span className="truncate" title={value}>{labelFor?.(value) || value}</span>
+              <button type="button" className="grid size-4 shrink-0 place-items-center rounded-full hover:bg-brand-100 dark:hover:bg-brand-500/20" aria-label={`Remove ${labelFor?.(value) || value}`} onClick={() => remove(value)}><X size={10} /></button>
             </span>
           ))}
         </div>

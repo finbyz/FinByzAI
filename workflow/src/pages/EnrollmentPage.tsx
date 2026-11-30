@@ -1,4 +1,5 @@
 import { useFrappeEventListener } from "frappe-react-sdk";
+import { formatServerDate } from '../lib/dates'
 import {
   Activity,
   AlertTriangle,
@@ -69,14 +70,7 @@ function Status({ value }: { value: string }) {
 }
 
 function formatDate(value?: string) {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(parsed);
+  return formatServerDate(value);
 }
 
 function nextHourInput() {

@@ -7,6 +7,8 @@ export interface RunTokenTrace {
   status: string
   attempts: number
   error_message?: string
+  /** WF-49: why the step is waiting, in plain words. */
+  wait_reason?: string | null
 }
 
 export interface ExecutedStep {

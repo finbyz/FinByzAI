@@ -147,3 +147,30 @@ class TestEnrollExistingOnPublish(IntegrationTestCase):
 
 		graph = {"start_node_id": "t", "nodes": [{"id": "t", "type": "trigger.manual", "config": {}}], "edges": []}
 		self.assertFalse(matching_records("", "Contact", graph, "Administrator")["supported"])
+
+
+class TestWaitReasons(IntegrationTestCase):
+	"""WF-49: a waiting step says why it waits."""
+
+	def test_reasons_for_timers_and_paused_workflows(self):
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import engine
+
+		run = frappe._dict(name="RUN-X", workflow="AWF-X")
+		graph = {"nodes": [{"id": "d", "type": "delay.drip"}, {"id": "w", "type": "delay.until_event"}, {"id": "a", "type": "action.send_email"}]}
+		tokens = [frappe._dict(name="T1", node_id="d", status="WAITING", output_json="{}"), frappe._dict(name="T2", node_id="w", status="WAITING", output_json="{}"), frappe._dict(name="T3", node_id="a", status="WAITING", output_json='{"execution_window": true}')]
+		timers = [
+			frappe._dict(token="T1", timer_type="DELAY", due_at="2026-12-01 09:00:00", event_topic=None),
+			frappe._dict(token="T2", timer_type="EVENT_WAIT", due_at="2026-12-05 09:00:00", event_topic="crm.segment.entered"),
+			frappe._dict(token="T3", timer_type="DELAY", due_at="2026-12-01 08:00:00", event_topic=None),
+		]
+		with patch.object(frappe, "get_all", side_effect=lambda doctype, **kw: timers if doctype == "Automation Timer" else []), \
+				patch.object(frappe.db, "get_value", return_value="ACTIVE"):
+			engine._add_wait_reasons(run, graph, tokens)
+		self.assertIn("drip batch", tokens[0].wait_reason)
+		self.assertIn("Record enters segment", tokens[1].wait_reason)
+		self.assertIn("sending hours", tokens[2].wait_reason)
+		with patch.object(frappe, "get_all", return_value=[]), patch.object(frappe.db, "get_value", return_value="PAUSED"):
+			engine._add_wait_reasons(run, graph, tokens)
+		self.assertTrue(tokens[0].wait_reason.startswith("Paused"))

@@ -3518,14 +3518,70 @@ def list_run_records(
 	}
 
 
+def _add_wait_reasons(run, graph: dict, tokens: list) -> None:
+	"""WF-49: tell the user in plain words why a step is waiting and until when."""
+	waiting = [token for token in tokens if token.status in {"WAITING", "READY", "QUEUED"}]
+	if not waiting:
+		return
+	nodes = _node_map(graph)
+	timers = {
+		row.token: row
+		for row in frappe.get_all(
+			"Automation Timer",
+			filters={"run": run.name, "status": "ACTIVE"},
+			fields=["token", "timer_type", "due_at", "event_topic"],
+			order_by="due_at asc",
+			limit_page_length=0,
+		)
+	}
+	workflow_status = frappe.db.get_value("Automation Workflow", run.workflow, "status")
+	approvals = {
+		row.node_id: row.reviewer
+		for row in frappe.get_all("Automation Human Approval", filters={"run": run.name, "status": "PENDING"}, fields=["node_id", "reviewer"])
+	} if frappe.db.table_exists("Automation Human Approval") else {}
+	from .registry import BUSINESS_EVENT_CATALOG
+
+	labels = {event["topic"]: event["label"] for event in BUSINESS_EVENT_CATALOG if isinstance(event, dict) and event.get("topic")}
+	zone = get_system_timezone()
+	for token in waiting:
+		node_type = (nodes.get(token.node_id) or {}).get("type", "")
+		timer = timers.get(token.name)
+		due = f"{frappe.utils.format_datetime(timer.due_at, 'dd.MM.yyyy HH:mm')} ({zone})" if timer and timer.due_at else ""
+		output = json.loads(token.output_json or "{}") if token.output_json else {}
+		if workflow_status in {"PAUSED", "DRAFT"}:
+			reason = _("Paused: the workflow is paused or being edited. It continues after it is published or resumed.")
+		elif token.node_id in approvals:
+			reason = _("Waiting for approval by {0}.").format(approvals[token.node_id])
+		elif timer and timer.timer_type == "EVENT_WAIT":
+			event = labels.get(timer.event_topic) or timer.event_topic or _("the event")
+			reason = _("Waiting for: {0}. Gives up at {1}.").format(event, due) if due else _("Waiting for: {0}.").format(event)
+		elif timer and timer.timer_type == "RETRY":
+			reason = _("The last attempt failed. Next try at {0}.").format(due)
+		elif timer and output.get("execution_window"):
+			reason = _("Outside the allowed sending hours. Continues at {0}.").format(due)
+		elif timer and node_type == "delay.drip":
+			reason = _("Waiting for its drip batch. Released at {0}.").format(due)
+		elif timer and node_type == "delay.business_hours":
+			reason = _("Waiting for business hours. Continues at {0}.").format(due)
+		elif timer:
+			reason = _("Waiting until {0}.").format(due)
+		elif token.status in {"READY", "QUEUED"}:
+			reason = _("Ready. The background worker picks it up within a few minutes.")
+		else:
+			reason = None
+		token["wait_reason"] = reason
+
+
 def get_run_record(run_name: str) -> dict:
 	run = frappe.get_doc("Automation Run", run_name)
 	run.check_permission("read")
 	version = frappe.get_doc("Automation Workflow Version", run.workflow_version)
 	tokens = frappe.get_list("Automation Run Token", filters={"run": run.name}, fields=["name", "node_id", "occurrence", "status", "attempts", "output_json", "error_message"], order_by="creation asc")
 	trace = {section: get_run_trace(run.name, section, 0, 100) for section in _RUN_TRACE_SECTIONS}
+	graph = _graph(version)
+	_add_wait_reasons(run, graph, tokens)
 	return {
-		"run": run.as_dict(no_nulls=True), "graph": _graph(version),
+		"run": run.as_dict(no_nulls=True), "graph": graph,
 		"version_settings": parse_object(version.settings_json or "{}", "workflow settings"),
 		"tokens": tokens,
 		**{section: page["rows"] for section, page in trace.items()},
