@@ -1049,13 +1049,29 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 
 	workflow_filter = {"workflow": workflow_id} if workflow_id else {}
 	failure_window_hours = min(max(int_setting("health_failure_window_hours", 24), 1), 24 * 30)
+	failure_window_start = add_to_date(now_datetime(), hours=-failure_window_hours)
+	# Dead outbox events are terminal history. Like failed runs, only recent ones
+	# keep health red; older ones stay counted in "outbox" for the operator.
+	# Before this, five dead events from 08.10.2026 blocked every publish on UAT.
+	recent_dead = max(
+		frappe.db.count("Automation Outbox Event", {"status": "DEAD", "modified": [">=", failure_window_start]})
+		- frappe.db.count(
+			"Automation Outbox Event",
+			{
+				"status": "DEAD",
+				"error_code": "UNSAFE_INTERNAL_SOURCE",
+				"modified": [">=", failure_window_start],
+			},
+		),
+		0,
+	)
 	stale_after_minutes = min(max(int_setting("alert_queue_age_minutes", 15), 1), 24 * 60)
 	recent_failed = frappe.db.count(
 		"Automation Run",
 		{
 			**workflow_filter,
 			"status": "FAILED",
-			"modified": [">=", add_to_date(now_datetime(), hours=-failure_window_hours)],
+			"modified": [">=", failure_window_start],
 		},
 	)
 	active_rows = frappe.get_all(
@@ -1086,7 +1102,7 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 		reasons.append("QUEUE_UNAVAILABLE")
 	if counts["FAILED"]:
 		reasons.append("OUTBOX_RETRYING")
-	if counts["DEAD"]:
+	if recent_dead:
 		reasons.append("OUTBOX_DEAD")
 	if oldest_age >= queue_age_limit:
 		reasons.append("OUTBOX_STALE")
@@ -1108,6 +1124,7 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 		"active_subscriptions": active_subscriptions,
 		"outbox": counts,
 		"quarantined": quarantined,
+		"outbox_recent_dead": recent_dead,
 		"oldest_ready_age_seconds": oldest_age,
 		"default_queue_count": queue_count,
 		"dispatcher_status": dispatcher_status,

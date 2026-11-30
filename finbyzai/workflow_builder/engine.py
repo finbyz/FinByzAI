@@ -20,6 +20,7 @@ from .constants import (
 	MAX_RECURSION_DEPTH,
 	MAX_SNAPSHOT_COLLECTION_ROWS,
 	RETRY_DELAYS_SECONDS,
+	ROLLBACK_SAFE_EXTERNAL_NODE_TYPES,
 	RUN_TERMINAL_STATUSES,
 	TOKEN_TERMINAL_STATUSES,
 )
@@ -2608,6 +2609,10 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 	ledger = _claim_external_effect_delivery(ledger.name, token.name)
 	if not ledger:
 		return
+	if frappe.in_test:
+		# Production commits the claim; tests mark the same boundary so a failed
+		# finish rolls back exactly what it would roll back in a worker.
+		frappe.db.savepoint(EXTERNAL_FINALIZE_SAVEPOINT)
 
 	try:
 		from .external import AutomationUnknownCommitError, execute_external
@@ -2666,10 +2671,35 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 			_handle_failure(run, token, attempt, exc)
 		return
 
+	attempt_name = attempt.name if attempt else None
+	try:
+		_record_external_success(run.name, token.name, ledger.name, attempt_name, graph, result)
+	except Exception as exc:
+		# Without this, a lock conflict while continuing the run rolled back the
+		# step's own writes and left the effect PROCESSING, so 15 minutes later it
+		# surfaced as WF_UNKNOWN_COMMIT with no reason (UAT, 25.11.2026).
+		if frappe.in_test:
+			frappe.db.rollback(save_point=EXTERNAL_FINALIZE_SAVEPOINT)
+		else:
+			frappe.db.rollback()
+		_record_external_finalize_failure(ledger.name, token.name, attempt_name, node["type"], exc)
+		frappe.log_error(
+			title=_("Workflow step could not be finished"),
+			reference_doctype="Automation Run",
+			reference_name=run.name,
+		)
+		if not frappe.in_test:
+			frappe.db.commit()
+
+
+EXTERNAL_FINALIZE_SAVEPOINT = "automation_external_finalize"
+
+
+def _record_external_success(run_name, token_name, ledger_name, attempt_name, graph, result) -> None:
 	# Acquire locks to record success
-	run = frappe.get_doc("Automation Run", run.name, for_update=True)
-	token = frappe.get_doc("Automation Run Token", token.name, for_update=True)
-	ledger = frappe.get_doc("Automation Effect Ledger", ledger.name, for_update=True)
+	run = frappe.get_doc("Automation Run", run_name, for_update=True)
+	token = frappe.get_doc("Automation Run Token", token_name, for_update=True)
+	ledger = frappe.get_doc("Automation Effect Ledger", ledger_name, for_update=True)
 
 	# Verify states haven't changed while we were doing network I/O
 	if ledger.status != "PROCESSING" or token.status != "WAITING" or run.status in RUN_TERMINAL_STATUSES:
@@ -2680,13 +2710,56 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 	ledger.completed_at = now_datetime()
 	ledger.save(ignore_permissions=True)
 
-	if attempt:
+	if attempt_name:
+		attempt = frappe.get_doc("Automation Action Attempt", attempt_name, for_update=True)
 		attempt.status = "COMPLETED" if result["status"] == "COMPLETE" else "WAITING"
 		attempt.output_json = json.dumps(result.get("output") or {}, default=str)
 		attempt.completed_at = now_datetime()
 		attempt.save(ignore_permissions=True)
 
 	_finish_or_continue(run, token, graph, result)
+
+
+def _record_external_finalize_failure(ledger_name, token_name, attempt_name, node_type, exc) -> None:
+	"""Record why an external step could not be finished after its action ran.
+
+	The caller has rolled back everything written since the effect was claimed,
+	including what the action itself wrote to the database. Queued email is such
+	an action: Frappe only sends Email Queue rows that were committed, so the
+	rolled-back email was never delivered and the step takes the ordinary
+	failure path (a retry when the error is transient). Other actions reached a
+	provider, so their delivery stays unknown until an operator reconciles it,
+	but the run now carries the reason.
+	"""
+	run_name = frappe.db.get_value("Automation Run Token", token_name, "run")
+	if not run_name:
+		return
+	run = frappe.get_doc("Automation Run", run_name, for_update=True)
+	token = frappe.get_doc("Automation Run Token", token_name, for_update=True)
+	ledger = frappe.get_doc("Automation Effect Ledger", ledger_name, for_update=True)
+	if ledger.status != "PROCESSING" or token.status != "WAITING" or run.status in RUN_TERMINAL_STATUSES:
+		return
+	error = str(exc)[:2000]
+	if node_type in ROLLBACK_SAFE_EXTERNAL_NODE_TYPES:
+		ledger.status = "FAILED"
+		ledger.result_json = json.dumps({"error": error, "rolled_back": True})
+		ledger.completed_at = now_datetime()
+		ledger.save(ignore_permissions=True)
+		if attempt_name:
+			attempt = frappe.get_doc("Automation Action Attempt", attempt_name, for_update=True)
+			_handle_failure(run, token, attempt, exc)
+			return
+	else:
+		ledger.result_json = json.dumps({"finalize_error": error})
+		ledger.save(ignore_permissions=True)
+	token.error_message = error
+	token.save(ignore_permissions=True)
+	_append_event(
+		run.name,
+		"EXTERNAL_EFFECT_FINALIZE_FAILED",
+		node_id=token.node_id,
+		payload={"effect": ledger.name, "error": error},
+	)
 
 
 def recover_stale_external_effects() -> int:
@@ -2755,6 +2828,12 @@ def recover_stale_external_effects() -> int:
 		message = _(
 			"External action remained in progress beyond {0} minutes. Its delivery state is unknown; reconcile it as delivered or not delivered before continuing."
 		).format(stale_after_minutes)
+		try:
+			last_error = (json.loads(ledger.result_json or "{}") or {}).get("finalize_error")
+		except (TypeError, ValueError, AttributeError):
+			last_error = None
+		if last_error:
+			message = f"{message} {_('Last error: {0}').format(last_error)}"
 		ledger.status = "UNKNOWN_COMMIT"
 		ledger.result_json = json.dumps({"error": message, "recovered_stale_effect": True})
 		ledger.save(ignore_permissions=True)

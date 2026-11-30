@@ -214,3 +214,8 @@ EXTERNAL_ACTION_NODE_TYPES = {
 	"action.ai_generate",
 	"action.ai_support_agent",
 }
+
+# External actions whose only effect is a database write in the step's own
+# transaction (Frappe sends Email Queue rows only once they are committed). A
+# rollback of that transaction proves the action was not delivered.
+ROLLBACK_SAFE_EXTERNAL_NODE_TYPES = frozenset({"action.send_email"})
