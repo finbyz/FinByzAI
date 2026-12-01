@@ -174,7 +174,9 @@ export interface CanvasMetric {
   failed: number
   cancelled: number
   branches: Record<string, number>
-  email?: { sent: number; opened: number; clicked: number; bounced: number }
+  email?: { sent: number; opened: number; clicked: number; bounced: number; failed?: number }
+  /** WF-51: records that passed this step and later reached the workflow goal. */
+  goal_reached?: number
 }
 
 export interface CanvasMetricsResponse {

@@ -8,5 +8,6 @@ finbyzai.patches.v16_0.migrate_event_wait_sources
 finbyzai.patches.v16_0.link_workflow_email_communications
 finbyzai.patches.v16_0.materialize_workflow_folders
 finbyzai.patches.v16_0.create_missing_workflow_drafts
+finbyzai.patches.v16_0.record_goal_step_events
 
 finbyzai.patches.v16_0.set_default_ai_agent_max_iterations

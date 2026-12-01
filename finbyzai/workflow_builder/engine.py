@@ -1923,6 +1923,10 @@ def _next_nodes(graph: dict, node_id: str, handle: str | None = None) -> list[st
 	return rows
 
 
+def _node_type(graph: dict, node_id: str) -> str | None:
+	return next((node.get("type") for node in graph.get("nodes") or [] if node.get("id") == node_id), None)
+
+
 def _finish_or_continue(run, token, graph: dict, result: dict) -> None:
 	if result["status"] in {"WAIT_TIMER", "WAIT_EXTERNAL", "WAIT_APPROVAL"}:
 		token.status = "WAITING"
@@ -1942,6 +1946,9 @@ def _finish_or_continue(run, token, graph: dict, result: dict) -> None:
 	token.completed_at = now_datetime()
 	token.save(ignore_permissions=True)
 	_append_event(run.name, "NODE_COMPLETED", node_id=token.node_id, payload=result.get("output"))
+	if _node_type(graph, token.node_id) == "action.complete_goal":
+		# WF-51: a goal step counts as goal reached, like goal conditions and goal events.
+		_append_event(run.name, "RUN_GOAL_MET", node_id=token.node_id, payload={"reason_code": "GOAL_STEP", "goal": (result.get("output") or {}).get("goal")})
 	record_deleted = bool((result.get("output") or {}).get("deleted"))
 	terminate_path = bool((result.get("output") or {}).get("terminate_path"))
 	go_to_target = str((result.get("output") or {}).get("target_node_id") or "").strip()

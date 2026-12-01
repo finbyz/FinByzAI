@@ -379,6 +379,12 @@ export const EnrollmentBoundary = memo(({ data }: NodeProps<EnrollmentFlowNode>)
 })
 EnrollmentBoundary.displayName = 'EnrollmentBoundary'
 
+/** WF-51: "12 sent · 5 opened (42%) · 1 clicked (8%)". */
+export function emailMetricText(email: NonNullable<CanvasMetric['email']>): string {
+	const share = (value: number) => email.sent > 0 ? ` (${Math.round((value / email.sent) * 100)}%)` : ''
+	return `${email.sent.toLocaleString()} sent · ${email.opened.toLocaleString()} opened${share(email.opened)} · ${email.clicked.toLocaleString()} clicked${share(email.clicked)}`
+}
+
 const WorkflowNodeCard = memo(({ data, selected }: NodeProps<WorkflowFlowNode>) => {
 	const actions = useWorkflowActions()
 	const node = data.workflowNode
@@ -416,7 +422,7 @@ const WorkflowNodeCard = memo(({ data, selected }: NodeProps<WorkflowFlowNode>) 
 		  {!data.connected ? <span className="workflow-node__status workflow-node__status--disconnected" title="This step is not connected to the enrollment trigger"><Unplug size={11} />Not connected</span> : data.issueCount > 0 && <span className="workflow-node__status workflow-node__status--invalid" title={`${issueLabel}. Open the step to review.`}><AlertTriangle size={11} />{issueLabel}</span>}
 		</div>
 		<div className="workflow-node__summary"><p>{nodeSummary(node, data.primaryDoctype)}</p></div>
-		{data.metric && data.metric.reached > 0 && <div className="workflow-node__metric" title={`${data.metric.completed} completed, ${data.metric.failed} failed, ${data.metric.waiting} waiting`}><span>{data.metric.reached.toLocaleString()} reached</span>{data.metric.failed > 0 && <span className="workflow-node__metric-error">{data.metric.failed.toLocaleString()} failed</span>}{data.metric.email && <span title="E-mails sent, opened, clicked">{data.metric.email.sent.toLocaleString()} sent · {data.metric.email.opened.toLocaleString()} opened · {data.metric.email.clicked.toLocaleString()} clicked</span>}</div>}
+		{data.metric && data.metric.reached > 0 && <div className="workflow-node__metric" title={`${data.metric.completed} completed, ${data.metric.failed} failed, ${data.metric.waiting} waiting`}><span>{data.metric.reached.toLocaleString()} reached</span>{data.metric.failed > 0 && <span className="workflow-node__metric-error">{data.metric.failed.toLocaleString()} failed</span>}{data.metric.email && <span title="E-mails sent, opened, clicked">{emailMetricText(data.metric.email)}</span>}{data.metric.email && (data.metric.email.bounced + (data.metric.email.failed || 0)) > 0 && <span className="workflow-node__metric-error" title="Bounced or could not be sent">{(data.metric.email.bounced + (data.metric.email.failed || 0)).toLocaleString()} not delivered</span>}{(data.metric.goal_reached || 0) > 0 && <span className="workflow-node__metric-goal" title="Records that passed this step and later reached the workflow goal">{data.metric.goal_reached!.toLocaleString()} reached the goal</span>}</div>}
       </div>
 		{branchOutputs.length ? (
 			<div className="workflow-node__footer relative flex rounded-b-xl px-2 py-2 text-[9px] font-bold uppercase tracking-[0.04em]">

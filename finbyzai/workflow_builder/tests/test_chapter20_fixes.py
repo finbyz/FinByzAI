@@ -313,3 +313,73 @@ class TestPortalLoginForContactAndLead(IntegrationTestCase):
 			{(c.args[0], c.args[1], c.args[2]) for c in emit.call_args_list},
 			{("commerce.store.login", "Contact", "CONTACT-9"), ("commerce.store.login", "Lead", "LEAD-9")},
 		)
+
+
+class _Chain:
+	"""Stands in for a frappe.qb query: every builder call returns itself, run() returns rows."""
+
+	def __init__(self, rows):
+		self.rows = rows
+
+	def __getattr__(self, name):
+		return lambda *args, **kwargs: self
+
+	def run(self, *args, **kwargs):
+		return self.rows
+
+
+class TestStepStatistics(IntegrationTestCase):
+	"""WF-51: per-step e-mail and goal counts on the canvas."""
+
+	def test_workflow_email_opens_come_from_the_email_record(self):
+		import json
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import api
+
+		ledger = [frappe._dict(node_id="mail", result_json=json.dumps({"communication": name})) for name in ("C1", "C2", "C3", "C4")]
+		statuses = [
+			frappe._dict(name="C1", delivery_status="Read", read_by_recipient=1),
+			frappe._dict(name="C2", delivery_status="Clicked", read_by_recipient=0),
+			frappe._dict(name="C3", delivery_status="Error", read_by_recipient=0),
+			frappe._dict(name="C4", delivery_status="Sent", read_by_recipient=0),
+		]
+		metrics: dict = {}
+		with (
+			patch.object(api.frappe.qb, "from_", return_value=_Chain(ledger)),
+			patch.object(api.frappe, "get_all", side_effect=lambda doctype, **kw: statuses if doctype == "Communication" else []),
+		):
+			api._add_email_step_metrics("AWF-X", "V1", metrics)
+		self.assertEqual(metrics["mail"]["email"], {"sent": 3, "opened": 2, "clicked": 1, "bounced": 0, "failed": 1})
+
+	def test_goal_reached_per_step(self):
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import api
+
+		metrics = {"a": api._empty_step_metric("a"), "b": api._empty_step_metric("b")}
+		with patch.object(api.frappe.qb, "from_", return_value=_Chain([frappe._dict(node_id="a", count=3)])):
+			api._add_goal_step_metrics("AWF-X", "V1", metrics)
+		self.assertEqual(metrics["a"]["goal_reached"], 3)
+		self.assertNotIn("goal_reached", metrics["b"])
+
+	def test_goal_step_records_goal_reached(self):
+		from unittest.mock import MagicMock, patch
+
+		from finbyzai.workflow_builder import engine
+
+		graph = {"nodes": [{"id": "g", "type": "action.complete_goal"}], "edges": []}
+		run, token = MagicMock(name="run"), MagicMock(node_id="g", occurrence=1)
+		run.name = "RUN-G"
+		run.started_at = None
+		with (
+			patch.object(engine, "_append_event") as append,
+			patch.object(engine, "increment_metric"),
+			patch.object(engine, "_timeline_note"),
+			patch.object(engine, "_workflow_title", return_value="WF"),
+			patch.object(engine, "_resolve_subflow_if_any"),
+		):
+			engine._finish_or_continue(run, token, graph, {"status": "COMPLETED", "output": {"goal": "Booked a call", "terminate_path": True}})
+		events = [c.args[1] for c in append.call_args_list]
+		self.assertIn("RUN_GOAL_MET", events)
+		self.assertIn("RUN_COMPLETED", events)

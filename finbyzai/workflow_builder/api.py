@@ -1496,6 +1496,7 @@ def get_canvas_metrics(workflow_id: str, workflow_version: str | None = None):
 		branches[handle] = cint(branches.get(handle)) + cint(row.count)
 
 	_add_email_step_metrics(workflow.name, version, metrics)
+	_add_goal_step_metrics(workflow.name, version, metrics)
 	total_enrollments = cint(frappe.db.count("Automation Run", {"workflow": workflow.name, "workflow_version": version}))
 	return {
 		"workflow_id": workflow.name,
@@ -1519,10 +1520,23 @@ def _goal_reached_count(workflow_name: str, version: str) -> int:
 	return cint(row[0].count) if row else 0
 
 
+# Communication.delivery_status of a workflow e-mail, as a canvas counter.
+_EMAIL_STATUS_KINDS = {
+	"Opened": ("opened",),
+	"Read": ("opened",),
+	"Clicked": ("opened", "clicked"),
+	"Bounced": ("bounced",),
+	"Soft-Bounced": ("bounced",),
+	"Error": ("failed",),
+}
+
+
 def _add_email_step_metrics(workflow_name: str, version: str, metrics: dict[str, dict]) -> None:
-	"""Per send-email step: e-mails sent and how many of them were opened, clicked or bounced."""
-	if not frappe.db.table_exists("Email Tracking Event"):
-		return
+	"""WF-51: per send-email step, e-mails sent and how many were opened, clicked, bounced or failed.
+
+	Workflow e-mails keep opens and clicks on the Communication itself (delivery status), campaign
+	style e-mails as Email Tracking Events; both count, each e-mail once per counter.
+	"""
 	Run = frappe.qb.DocType("Automation Run")
 	Ledger = frappe.qb.DocType("Automation Effect Ledger")
 	rows = (
@@ -1533,43 +1547,75 @@ def _add_email_step_metrics(workflow_name: str, version: str, metrics: dict[str,
 		.limit(50000)
 	).run(as_dict=True)
 	communications: dict[str, str] = {}
-	sent: dict[str, int] = {}
 	for row in rows:
 		try:
 			result = json.loads(row.result_json or "{}")
 		except ValueError:
 			continue
 		communication = result.get("communication") if isinstance(result, dict) else None
-		if not communication:
-			continue
-		communications[str(communication)] = str(row.node_id)
-		sent[str(row.node_id)] = sent.get(str(row.node_id), 0) + 1
+		if communication:
+			communications[str(communication)] = str(row.node_id)
 	if not communications:
 		return
 	seen: dict[str, dict[str, set]] = {}
+
+	def mark(communication: str, kinds) -> None:
+		node_id = communications.get(communication)
+		if node_id:
+			for kind in kinds:
+				seen.setdefault(node_id, {}).setdefault(kind, set()).add(communication)
+
 	names = list(communications)
+	has_tracking = frappe.db.table_exists("Email Tracking Event")
 	for index in range(0, len(names), 5000):
-		for event in frappe.get_all(
-			"Email Tracking Event",
-			filters={"communication": ["in", names[index:index + 5000]]},
-			fields=["communication", "event_type"],
-			limit_page_length=0,
-		):
-			kind = {"Opened": "opened", "Clicked": "clicked", "Bounced": "bounced", "Soft-Bounced": "bounced"}.get(str(event.event_type))
-			if kind:
-				seen.setdefault(communications[event.communication], {}).setdefault(kind, set()).add(event.communication)
-	for node_id, count in sent.items():
-		metric = metrics.setdefault(node_id, {
-			"node_id": node_id, "reached": 0, "ready": 0, "running": 0, "waiting": 0,
-			"completed": 0, "failed": 0, "cancelled": 0, "branches": {},
-		})
+		chunk = names[index:index + 5000]
+		for row in frappe.get_all("Communication", filters={"name": ["in", chunk]}, fields=["name", "delivery_status", "read_by_recipient"], limit_page_length=0):
+			kinds = _EMAIL_STATUS_KINDS.get(str(row.delivery_status or ""), ())
+			if row.read_by_recipient and "opened" not in kinds:
+				kinds = (*kinds, "opened")
+			mark(row.name, kinds)
+		if has_tracking:
+			for event in frappe.get_all("Email Tracking Event", filters={"communication": ["in", chunk]}, fields=["communication", "event_type"], limit_page_length=0):
+				kind = {"Opened": ("opened",), "Clicked": ("opened", "clicked"), "Bounced": ("bounced",), "Soft-Bounced": ("bounced",)}.get(str(event.event_type))
+				if kind:
+					mark(event.communication, kind)
+	total: dict[str, int] = {}
+	for node_id in communications.values():
+		total[node_id] = total.get(node_id, 0) + 1
+	for node_id, count in total.items():
+		metric = metrics.setdefault(node_id, _empty_step_metric(node_id))
 		found = seen.get(node_id, {})
+		failed = len(found.get("failed", ()))
 		metric["email"] = {
-			"sent": count,
+			"sent": count - failed,
 			"opened": len(found.get("opened", ())),
 			"clicked": len(found.get("clicked", ())),
 			"bounced": len(found.get("bounced", ())),
+			"failed": failed,
 		}
+
+
+def _empty_step_metric(node_id: str) -> dict:
+	return {"node_id": node_id, "reached": 0, "ready": 0, "running": 0, "waiting": 0, "completed": 0, "failed": 0, "cancelled": 0, "branches": {}}
+
+
+def _add_goal_step_metrics(workflow_name: str, version: str, metrics: dict[str, dict]) -> None:
+	"""WF-51: per step, how many records that passed it later reached the workflow goal."""
+	Run = frappe.qb.DocType("Automation Run")
+	Token = frappe.qb.DocType("Automation Run Token")
+	Event = frappe.qb.DocType("Automation Run Event")
+	rows = (
+		frappe.qb.from_(Token)
+		.join(Run).on(Run.name == Token.run)
+		.join(Event).on(Event.run == Run.name)
+		.select(Token.node_id, Count(Run.name).distinct().as_("count"))
+		.where((Run.workflow == workflow_name) & (Run.workflow_version == version) & (Event.event_type == "RUN_GOAL_MET"))
+		.groupby(Token.node_id)
+	).run(as_dict=True)
+	for row in rows:
+		node_id = str(row.node_id)
+		if node_id in metrics:
+			metrics[node_id]["goal_reached"] = cint(row.count)
 
 
 @frappe.whitelist()
