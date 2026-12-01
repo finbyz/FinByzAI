@@ -369,6 +369,16 @@ button:disabled { cursor: not-allowed; }
 .workflow-node__status--disconnected { border-color: color-mix(in srgb, #e5484d 18%, transparent); color: #c53237; background: color-mix(in srgb, #e5484d 9%, var(--card-bg)); }
 .workflow-node__summary { display: flex; min-height: 30px; align-items: center; margin-top: 10px; border-radius: 8px; padding: 6px 9px; color: var(--text-muted); background: color-mix(in srgb, var(--subtle-fg) 64%, transparent); }
 .workflow-node__summary p { display: -webkit-box; overflow: hidden; margin: 0; font-size: 10.5px; line-height: 16px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* WF-08: test path on the canvas. */
+.workflow-node[data-dimmed="true"] { opacity: .38; }
+.workflow-node__trace { position: absolute; top: -11px; left: 14px; z-index: 3; max-width: calc(100% - 28px); overflow: hidden; border: 1px solid var(--card-bg); border-radius: 999px; padding: 2px 8px; font-size: 9.5px; font-weight: 760; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; color: #475569; background: #e2e8f0; box-shadow: 0 1px 3px rgb(25 39 51 / 0.12); }
+.workflow-node__trace[data-tone="sent"] { color: #047857; background: #d1fae5; }
+.workflow-node__trace[data-tone="skipped"], .workflow-node__trace[data-tone="waiting"] { color: #b45309; background: #fef3c7; }
+.workflow-node__trace[data-tone="failed"] { color: #b91c1c; background: #fee2e2; }
+[data-theme="dark"] .workflow-node__trace { color: #cbd5e1; background: #1e293b; }
+[data-theme="dark"] .workflow-node__trace[data-tone="sent"] { color: #6ee7b7; background: #064e3b; }
+[data-theme="dark"] .workflow-node__trace[data-tone="skipped"], [data-theme="dark"] .workflow-node__trace[data-tone="waiting"] { color: #fcd34d; background: #451a03; }
+[data-theme="dark"] .workflow-node__trace[data-tone="failed"] { color: #fca5a5; background: #450a0a; }
 .workflow-node--trigger { --node-accent: #ff5c35; }
 .workflow-node--logic { --node-accent: #7c5cff; }
 .workflow-node--delay { --node-accent: #d88912; }

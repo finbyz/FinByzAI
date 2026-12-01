@@ -24,14 +24,15 @@ import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ClipboardPaste, Cop
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { call } from '../lib/api'
 import { reachableWorkflowNodeIds, workflowNodeSourceHandles, workflowNodeVisualWidth, workflowPasteEligibility, type NodePlacement } from '../lib/workflowGraphCommands'
+import { testPathOverlay, testStepLabel, type TestPathStep } from '../lib/testPath'
 import { useWorkflowActions, useWorkflowDocument, useWorkflowEditor } from '../state/WorkflowContext'
 import type { BusinessEventType, CanvasMetric, CanvasMetricsResponse, NodeCatalogItem, NodeType, WorkflowNode } from '../types'
 import { EnrollmentTriggerChooser, type EnrollmentTriggerChoice } from './EnrollmentTriggerChooser'
 import { DeleteWorkflowStepButton } from './DeleteWorkflowStepButton'
 import { nodeLabels, nodeIcons } from './InspectorHelpers'
 
-type WorkflowFlowNode = Node<{ workflowNode: WorkflowNode; primaryDoctype: string; issueCount: number; manualConnections: boolean; connected: boolean; metric?: CanvasMetric; moving?: boolean; beginMove?: (nodeId: string) => void }, 'workflow'>
-type EnrollmentFlowNode = Node<{ workflowNode: WorkflowNode; primaryDoctype: string; issueCount: number; totalEnrollments?: number; goalReached?: number }, 'enrollment'>
+type WorkflowFlowNode = Node<{ workflowNode: WorkflowNode; primaryDoctype: string; issueCount: number; manualConnections: boolean; connected: boolean; metric?: CanvasMetric; moving?: boolean; beginMove?: (nodeId: string) => void; trace?: TestPathStep; dimmed?: boolean }, 'workflow'>
+type EnrollmentFlowNode = Node<{ workflowNode: WorkflowNode; primaryDoctype: string; issueCount: number; totalEnrollments?: number; goalReached?: number; trace?: TestPathStep }, 'enrollment'>
 type VirtualEndFlowNode = Node<{ sourceId: string; sourceHandle: string; label: string; failsWorkflow?: boolean; insertPosition: { x: number; y: number }; movingNodeId?: string | null; moveToPlacement?: (placement: NodePlacement) => void }, 'virtualEnd'>
 type FlowNode = WorkflowFlowNode | EnrollmentFlowNode | VirtualEndFlowNode
 
@@ -359,6 +360,7 @@ export const EnrollmentBoundary = memo(({ data }: NodeProps<EnrollmentFlowNode>)
 		actions.selectTrigger(node.id, id)
 	}
 	return <section className="enrollment-boundary nodrag" style={{ width: workflowNodeVisualWidth(node) } as CSSProperties} data-selected={selectedNodeId === node.id ? 'true' : 'false'} data-invalid={data.issueCount > 0 ? 'true' : 'false'}>
+		{data.trace && <span className="workflow-node__trace" data-tone={data.trace.tone} data-testid="test-path-step" title={testStepLabel(data.trace)}>{testStepLabel(data.trace)}</span>}
 		{canMutateCards && visibleCards.length > 0 && <div className="enrollment-boundary__or"><span />{node.config.match_mode === 'all' ? 'AND' : 'OR'}<span /></div>}
 		<div className="enrollment-boundary__cards" data-empty={visibleCards.length === 0 ? 'true' : 'false'} data-mutable={canMutateCards ? 'true' : 'false'}>
 			<div className="enrollment-boundary__trigger-list nowheel">
@@ -387,8 +389,9 @@ const WorkflowNodeCard = memo(({ data, selected }: NodeProps<WorkflowFlowNode>) 
   const kind = nodeKind(node.type)
 	const issueLabel = `${data.issueCount} issue${data.issueCount === 1 ? '' : 's'}`
   return (
-	    <article className={`workflow-node workflow-node--${kind}`} style={nodeWidth ? { width: nodeWidth } : undefined} data-invalid={data.issueCount > 0 ? 'true' : 'false'} data-selected={selected ? 'true' : 'false'} data-manual-links={data.manualConnections ? 'true' : 'false'} data-connected={data.connected ? 'true' : 'false'} data-moving={data.moving ? 'true' : 'false'}>
+	    <article className={`workflow-node workflow-node--${kind}`} style={nodeWidth ? { width: nodeWidth } : undefined} data-invalid={data.issueCount > 0 ? 'true' : 'false'} data-selected={selected ? 'true' : 'false'} data-manual-links={data.manualConnections ? 'true' : 'false'} data-connected={data.connected ? 'true' : 'false'} data-moving={data.moving ? 'true' : 'false'} data-dimmed={data.dimmed ? 'true' : 'false'}>
       <span className="workflow-node__rail" aria-hidden />
+	  {data.trace && <span className="workflow-node__trace" data-tone={data.trace.tone} data-testid="test-path-step" title={testStepLabel(data.trace)}>{testStepLabel(data.trace)}</span>}
 	  <div className="workflow-node__quick-actions nodrag nopan">
 		{!trigger && <details className="workflow-node-action-menu" onClick={(event) => event.stopPropagation()}>
 		  <summary title="More action options" aria-label={`More options for ${nodeLabels[node.type] || node.type}`}><Ellipsis size={14} /></summary>
@@ -523,9 +526,11 @@ function distanceToSegment(point: { x: number; y: number }, start: { x: number; 
 
 export function WorkflowCanvas() {
   const { workflowId, graph, validation, publication } = useWorkflowDocument()
-  const { selectedNodeId, clipboard } = useWorkflowEditor()
+  const { selectedNodeId, clipboard, simulation, simulationOpen } = useWorkflowEditor()
   const actions = useWorkflowActions()
 	const manualConnections = false
+	// WF-08: while the test panel is open, the tested path is shown on the canvas itself.
+	const testPath = useMemo(() => simulationOpen ? testPathOverlay(simulation) : null, [simulation, simulationOpen])
 	const [canvasMetrics, setCanvasMetrics] = useState<CanvasMetricsResponse | null>(null)
 	useEffect(() => {
 		if (!workflowId || !publication.active_version) {
@@ -575,12 +580,12 @@ export function WorkflowCanvas() {
 				id: node.id,
 				type: 'enrollment',
 				position: node.position || { x: 120, y: 120 },
-				data: { workflowNode: node, primaryDoctype: graph?.primary_doctype || 'record', issueCount: validation.filter((issue) => issue.node_id === node.id).length, totalEnrollments: canvasMetrics?.total_enrollments, goalReached: canvasMetrics?.goal_reached },
+				data: { workflowNode: node, primaryDoctype: graph?.primary_doctype || 'record', issueCount: validation.filter((issue) => issue.node_id === node.id).length, totalEnrollments: canvasMetrics?.total_enrollments, goalReached: canvasMetrics?.goal_reached, trace: testPath?.nodes.get(node.id) },
 			} : {
 				id: node.id,
 				type: 'workflow',
 				position: node.position || { x: 120, y: 120 },
-				data: { workflowNode: node, primaryDoctype: graph?.primary_doctype || 'record', issueCount: validation.filter((issue) => issue.node_id === node.id).length, manualConnections, connected: connectedNodeIds.has(node.id), metric: metricsByNode.get(node.id), moving: movingNodeId === node.id, beginMove: setMovingNodeId },
+				data: { workflowNode: node, primaryDoctype: graph?.primary_doctype || 'record', issueCount: validation.filter((issue) => issue.node_id === node.id).length, manualConnections, connected: connectedNodeIds.has(node.id), metric: metricsByNode.get(node.id), moving: movingNodeId === node.id, beginMove: setMovingNodeId, trace: testPath?.nodes.get(node.id), dimmed: Boolean(testPath && !testPath.nodes.has(node.id)) },
 				deletable: workflowNodeSourceHandles(node).length <= 1,
 			}),
 			...implicitEnds.map((endpoint): VirtualEndFlowNode => ({
@@ -593,7 +598,7 @@ export function WorkflowCanvas() {
 				deletable: false,
 			})),
 		],
-		[actions, canvasMetrics?.total_enrollments, canvasMetrics?.goal_reached, connectedNodeIds, graph?.nodes, graph?.primary_doctype, graph?.start_node_id, implicitEnds, manualConnections, metricsByNode, movingNodeId, validation],
+		[actions, canvasMetrics?.total_enrollments, canvasMetrics?.goal_reached, connectedNodeIds, graph?.nodes, graph?.primary_doctype, graph?.start_node_id, implicitEnds, manualConnections, metricsByNode, movingNodeId, testPath, validation],
   )
   const [nodes, setNodes] = useState(mappedNodes)
 
@@ -614,6 +619,7 @@ export function WorkflowCanvas() {
 			const outputs = source ? nodeOutputHandles(source) : []
 			return outputs.length > 1 ? palette[Math.max(0, outputs.findIndex((output) => output.handle === sourceHandle)) % palette.length] : '#75899b'
 		}
+		const onTestPath = (edge: { source: string; target: string }) => Boolean(testPath?.edges.has(`${edge.source}->${edge.target}`))
 		return [...(graph?.edges || []).map((edge) => ({
       id: edge.id,
 		type: 'guided',
@@ -621,9 +627,9 @@ export function WorkflowCanvas() {
       target: edge.target,
       sourceHandle: edge.source_handle,
       markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 },
-      animated: selectedNodeId === edge.source || selectedNodeId === edge.target,
+      animated: onTestPath(edge) || selectedNodeId === edge.source || selectedNodeId === edge.target,
 	  deletable: manualConnections,
-	  style: { stroke: edgeColor(edge.source, edge.source_handle), strokeWidth: 1.8 },
+	  style: onTestPath(edge) ? { stroke: '#0f9f6e', strokeWidth: 3 } : { stroke: edgeColor(edge.source, edge.source_handle), strokeWidth: 1.8, opacity: testPath ? 0.3 : 1 },
 		data: { movingNodeId: movingNodeId && edge.source !== movingNodeId && edge.target !== movingNodeId ? movingNodeId : null, moveToEdge: (edgeId: string, position: { x: number; y: number }) => { if (!movingNodeId) return; actions.relocateNodeToPlacement(movingNodeId, { edgeId, position }); setMovingNodeId(null) } },
 			})), ...implicitEnds.map((endpoint) => ({
 				id: `virtual-end-edge:${endpoint.sourceId}:${endpoint.sourceHandle}`,
@@ -632,9 +638,9 @@ export function WorkflowCanvas() {
 				sourceHandle: endpoint.sourceHandle,
 			selectable: false,
 			deletable: false,
-			style: { stroke: edgeColor(endpoint.sourceId, endpoint.sourceHandle), strokeWidth: 1.45, strokeDasharray: '5 5' },
+			style: { stroke: edgeColor(endpoint.sourceId, endpoint.sourceHandle), strokeWidth: 1.45, strokeDasharray: '5 5', opacity: testPath ? 0.3 : 1 },
 		}))]
-	}, [actions, graph?.edges, graph?.nodes, implicitEnds, manualConnections, movingNodeId, selectedNodeId])
+	}, [actions, graph?.edges, graph?.nodes, implicitEnds, manualConnections, movingNodeId, selectedNodeId, testPath])
 
   const onNodesChange = (changes: NodeChange<FlowNode>[]) => {
 	const safeChanges = changes.filter((change) => change.type === 'add' || (!change.id.startsWith('virtual-end:') && (change.type !== 'remove' || change.id !== graph?.start_node_id)))

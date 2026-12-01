@@ -36,7 +36,7 @@ describe('SimulationOutcome', () => {
       />,
     )
 
-    expect(screen.getByText('trigger.manual')).toBeInTheDocument()
+    expect(screen.getByText('Manual enrollment')).toBeInTheDocument()
     expect(screen.getByText(/"matched": true/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Test issues')).not.toBeInTheDocument()
   })
