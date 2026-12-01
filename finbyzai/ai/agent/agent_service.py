@@ -255,26 +255,56 @@ class AgentService:
     )
 
     EMPTY_REPLY_RETRY_DELAY_SECONDS = 10
+    STRUCTURED_REPLY_RETRIES = 2
+
+    @staticmethod
+    def _parse_problem(exc):
+        """Short, prompt-safe description of why a structured reply was rejected."""
+        text = str(exc).split("For troubleshooting", 1)[0]
+        if "Got:" in text:
+            # "Failed to parse X from completion {...}. Got: <validation errors>"
+            text = text.split("Got:", 1)[1]
+        text = " ".join(text.split())[:500]
+        return text.replace("{", "{{").replace("}", "}}")
 
     def _invoke_with_json_retry(self, chain, messages, llm, output_parser, format_instructions, input_vars, invoke_kwargs):
-        """Invoke the chain; if a structured (JSON) reply can't be parsed, ask once more.
+        """Invoke the chain; if a structured (JSON) reply can't be used, ask again (up to twice).
 
-        Models occasionally answer in prose (e.g. translating a transcript) or return an
-        empty reply instead of the requested JSON. One retry with an explicit reminder
-        usually succeeds, so a single bad reply no longer fails the whole run.
+        Models occasionally answer in prose, return an empty reply, or break a schema rule
+        (a missing field, a string over its maximum length). The retry tells the model what
+        was wrong, so a single bad reply no longer fails the whole run.
         """
         try:
             return chain.invoke(input_vars, **invoke_kwargs)
         except OutputParserException as exc:
             if not format_instructions:
                 raise
-            frappe.logger().warning(f"[AI] {self.agent_doc.name}: reply was not valid JSON, retrying once")
-            if not (getattr(exc, "llm_output", None) or "").strip():
+            last_error = exc
+
+        for attempt in range(self.STRUCTURED_REPLY_RETRIES):
+            reminder = self.JSON_RETRY_REMINDER
+            if not (getattr(last_error, "llm_output", None) or "").strip():
                 # an empty reply is the provider dropping the request; an instant retry
                 # usually gets another empty one
-                time.sleep(self.EMPTY_REPLY_RETRY_DELAY_SECONDS)
-            retry_prompt = ChatPromptTemplate.from_messages([*messages, ("human", self.JSON_RETRY_REMINDER)])
-            return (retry_prompt | llm | output_parser).invoke(input_vars, **invoke_kwargs)
+                time.sleep(self.EMPTY_REPLY_RETRY_DELAY_SECONDS * (attempt + 1))
+            else:
+                problem = self._parse_problem(last_error)
+                if problem:
+                    reminder = (
+                        "Your previous reply could not be used: " + problem + ". Reply again with "
+                        "only the JSON object described in the format instructions, following every "
+                        "rule in the schema (required fields, maximum lengths): no other text, no code fences."
+                    )
+            frappe.logger().warning(
+                f"[AI] {self.agent_doc.name}: structured reply rejected, retry {attempt + 1}"
+            )
+            retry_prompt = ChatPromptTemplate.from_messages([*messages, ("human", reminder)])
+            try:
+                return (retry_prompt | llm | output_parser).invoke(input_vars, **invoke_kwargs)
+            except OutputParserException as exc:
+                last_error = exc
+
+        raise last_error
 
     def _get_output_parser_and_instructions(self):
         """Return (output_parser, format_instructions) tuple for structured output."""
