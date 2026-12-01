@@ -251,7 +251,7 @@ NODE_GUIDE: dict[str, dict[str, Any]] = {
 
 	# ---------------- people ----------------
 	"action.notify_user": {
-		"when_to_use": "Send an in-app notification to Desk users.",
+		"when_to_use": "Notify Desk users in-app, by e-mail or by SMS.",
 		"params": {
 			"audience": "Who to notify. One of: specific, assigned, all.",
 			"for_user": "The User to notify, when audience is specific.",

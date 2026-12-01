@@ -41,6 +41,55 @@ def _wait_note(entry: dict) -> str:
 	return _("Wait skipped. In a live run the record waits here for the event.")
 
 
+def _test_notification(entry: dict, config: dict, record, tester: dict) -> dict:
+	"""Notify users: use the step's channels, but deliver only to the tester."""
+	channels = set(str(config.get("channels") or "in_app").replace(" ", "").split(","))
+	subject = "[TEST] " + (engine._render_record_text(config.get("subject"), record) or _("Workflow notification"))
+	message = engine._render_record_text(config.get("message"), record)
+	record_url = frappe.utils.get_url_to_form(record.doctype, record.name)
+	user = tester.get("user")
+	done, missing = [], []
+	if "in_app" in channels:
+		sent = engine.enqueue_notification_for_user(user, {
+			"type": "Alert",
+			"subject": subject,
+			"email_content": message,
+			"document_type": record.doctype,
+			"document_name": record.name,
+			"from_user": user,
+		})
+		(done if sent else missing).append(_("in-app"))
+	if "email" in channels:
+		address = tester.get("email")
+		if address:
+			frappe.sendmail(
+				recipients=[address],
+				subject=subject,
+				message=engine._notification_email_html(message, record, record_url),
+				reference_doctype=record.doctype,
+				reference_name=record.name,
+			)
+			done.append(_("e-mail to {0}").format(address))
+		else:
+			missing.append(_("e-mail (no test e-mail address)"))
+	if "sms" in channels:
+		phone = tester.get("phone")
+		if phone:
+			from frappe.core.doctype.sms_settings.sms_settings import send_sms
+
+			send_sms([phone], f"{subject}: {message} {record_url}"[:480], success_msg=False)
+			done.append(_("SMS to {0}").format(phone))
+		else:
+			missing.append(_("SMS (no test phone number)"))
+	entry["output"] = {"recipients": [user] if done else [], "recipient_count": 1 if done else 0, "channels": sorted(channels)}
+	if not done:
+		return _outcome(entry, SKIPPED, _("Nothing was sent: {0}.").format(", ".join(missing)))
+	note = _("Notification sent to you only: {0}.").format(", ".join(done))
+	if missing:
+		note += " " + _("Not sent: {0}.").format(", ".join(missing))
+	return _outcome(entry, REAL, note)
+
+
 def _really_send(entry: dict, node: dict, run, record, outputs: dict, tester: dict, settings: dict) -> dict:
 	from . import external
 
@@ -71,19 +120,7 @@ def _really_send(entry: dict, node: dict, run, record, outputs: dict, tester: di
 			entry["output"] = external.send_instagram_message(run, config, record=record, outputs=outputs, effect_key=f"test:{run.name}:{node['id']}")
 			return _outcome(entry, REAL, _("Direct message sent to the test account."))
 		if node_type == "action.notify_user":
-			user = tester.get("user")
-			sent = engine.enqueue_notification_for_user(user, {
-				"type": "Alert",
-				"subject": "[TEST] " + str(config.get("subject") or _("Workflow notification")),
-				"email_content": str(config.get("message") or ""),
-				"document_type": record.doctype,
-				"document_name": record.name,
-				"from_user": user,
-			})
-			entry["output"] = {"recipients": [user] if sent else [], "recipient_count": 1 if sent else 0}
-			if not sent:
-				return _outcome(entry, SKIPPED, _("The tester has no enabled account or email address, so no notification was sent."))
-			return _outcome(entry, REAL, _("Notification sent to you only."))
+			return _test_notification(entry, config, record, tester)
 		if node_type == "action.asana":
 			payload = config.get("payload")
 			if isinstance(payload, dict) and payload.get("name"):

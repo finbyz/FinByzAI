@@ -239,3 +239,77 @@ class TestWorkflowTemplates(IntegrationTestCase):
 		created = api.create_workflow_from_template(json.dumps({"idempotency_key": frappe.generate_hash(length=20), "payload": {"id": saved["name"], "title": "From template"}}))
 		self.assertEqual(frappe.db.get_value("Automation Workflow", created["workflow"], "title"), "From template")
 		self.assertEqual(get_workflow_draft(created["workflow"])["draft"]["graph"]["nodes"][0]["type"], "trigger.document_insert")
+
+
+class TestInternalNotification(IntegrationTestCase):
+	"""WF-34: Notify users by e-mail and SMS, with record placeholders."""
+
+	def _graph(self, channels):
+		return {"schema_version": 1, "primary_doctype": "Lead", "start_node_id": "t", "nodes": [
+			{"id": "t", "type": "trigger.manual", "type_version": 1, "position": {"x": 0, "y": 0}, "config": {}},
+			{"id": "n", "type": "action.notify_user", "type_version": 1, "position": {"x": 0, "y": 100}, "config": {"audience": "specific", "for_user": "Administrator", "subject": "New lead", "message": "Call", "channels": channels}},
+		], "edges": [{"id": "e", "source": "t", "source_handle": "default", "target": "n"}]}
+
+	def test_channels_are_validated(self):
+		from finbyzai.workflow_builder.schema import validate_graph
+
+		def codes(channels):
+			return {i["code"] for i in validate_graph(self._graph(channels), primary_doctype="Lead")["issues"] if i.get("node_id") == "n"}
+
+		self.assertNotIn("INVALID_NOTIFICATION_CHANNEL", codes("in_app,email,sms"))
+		self.assertIn("INVALID_NOTIFICATION_CHANNEL", codes("fax"))
+
+	def test_email_body_fills_placeholders_and_escapes_values(self):
+		from finbyzai.workflow_builder.engine import _notification_email_html, _render_record_text
+
+		record = frappe._dict(doctype="Lead", name="CRM-LEAD-1", lead_name="<b>Anna</b>")
+		text = _render_record_text("New lead {{ doc.lead_name }}", record)
+		self.assertEqual(text, "New lead <b>Anna</b>")
+		html = _notification_email_html(text, record, "https://x/app/lead/CRM-LEAD-1")
+		self.assertIn("&lt;b&gt;Anna&lt;/b&gt;", html)
+		self.assertIn('href="https://x/app/lead/CRM-LEAD-1"', html)
+
+	def test_test_run_uses_the_step_channels_for_the_tester_only(self):
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import test_mode
+
+		record = frappe._dict(doctype="Lead", name="CRM-LEAD-1", lead_name="Anna")
+		config = {"subject": "Lead {{ doc.lead_name }}", "message": "Call", "channels": "in_app,email,sms"}
+		tester = {"user": "Administrator", "email": "tester@example.com", "phone": ""}
+		with (
+			patch.object(test_mode.engine, "enqueue_notification_for_user", return_value=True) as in_app,
+			patch.object(test_mode.frappe, "sendmail") as sendmail,
+		):
+			outcome = test_mode._test_notification({}, config, record, tester)
+		in_app.assert_called_once()
+		self.assertEqual(sendmail.call_args.kwargs["recipients"], ["tester@example.com"])
+		self.assertEqual(sendmail.call_args.kwargs["subject"], "[TEST] Lead Anna")
+		self.assertEqual(outcome["test_outcome"], test_mode.REAL)
+		self.assertIn("SMS (no test phone number)", outcome["test_note"])
+
+
+class TestPortalLoginForContactAndLead(IntegrationTestCase):
+	"""WF-19: a portal sign-in without a Customer still reaches Contact and Lead workflows."""
+
+	def test_lead_only_user_gets_contact_and_lead_events(self):
+		from types import SimpleNamespace
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import integrations
+
+		def get_value(doctype, filters=None, fieldname=None, *args, **kwargs):
+			return {"Contact": None, "Contact Email": "CONTACT-9", "Lead": "LEAD-9"}.get(doctype)
+
+		login_manager = SimpleNamespace(user_type="Website User", user="prospect@example.com")
+		with (
+			patch("customer_portal.utils.portal.get_current_customer_name", return_value=None),
+			patch.object(integrations.frappe, "session", frappe._dict(sid="SESSION-9", user="prospect@example.com")),
+			patch.object(integrations.frappe.db, "get_value", side_effect=get_value),
+			patch.object(integrations, "_signal") as emit,
+		):
+			integrations.capture_customer_portal_login(login_manager)
+		self.assertEqual(
+			{(c.args[0], c.args[1], c.args[2]) for c in emit.call_args_list},
+			{("commerce.store.login", "Contact", "CONTACT-9"), ("commerce.store.login", "Lead", "LEAD-9")},
+		)

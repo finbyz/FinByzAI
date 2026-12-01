@@ -160,6 +160,15 @@ def _copy_contact_data(survivor_name: str, removed_name: str) -> dict:
 	return copied
 
 
+def _notification_email_html(message: str, record, record_url: str) -> str:
+	"""Plain notification text as e-mail HTML, with a link to the record."""
+	from frappe.utils import escape_html
+
+	body = escape_html(message or "").replace("\n", "<br>")
+	label = escape_html(f"{_(record.doctype)} {record.name}")
+	return f'<p>{body}</p><p><a href="{escape_html(record_url)}">{label}</a></p>'
+
+
 def _render_record_text(value, record) -> str:
 	"""Fill {{ doc.field }} placeholders in comment and note text from the record."""
 	text = str(value or "")
@@ -1437,8 +1446,8 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 			raise AutomationError(_("The notification audience contains no enabled users."))
 		sent = []
 		channels = set(str(config.get("channels") or "in_app").replace(" ", "").split(","))
-		subject = str(config.get("subject") or _("Workflow notification"))
-		message = str(config.get("message") or "")
+		subject = _render_record_text(config.get("subject"), record) or _("Workflow notification")
+		message = _render_record_text(config.get("message"), record)
 		record_url = frappe.utils.get_url_to_form(record.doctype, record.name)
 		for recipient in recipients:
 			delivered = False
@@ -1456,7 +1465,7 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 				frappe.sendmail(
 					recipients=[user_email],
 					subject=subject,
-					message=f"<p>{message}</p><p><a href=\"{record_url}\">{record.doctype} {record.name}</a></p>",
+					message=_notification_email_html(message, record, record_url),
 					reference_doctype=record.doctype,
 					reference_name=record.name,
 				)

@@ -930,6 +930,9 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 			audience = str(config.get("audience") or "specific")
 			if audience not in {"specific", "assigned", "all"}:
 				issues.append(_issue("INVALID_NOTIFICATION_AUDIENCE", "Choose a supported notification audience", f"{path}.config.audience", node_id))
+			channels = {part for part in str(config.get("channels") or "in_app").replace(" ", "").split(",") if part}
+			if not channels or channels - {"in_app", "email", "sms"}:
+				issues.append(_issue("INVALID_NOTIFICATION_CHANNEL", "Choose how to notify: in-app, e-mail or SMS", f"{path}.config.channels", node_id))
 			for key, message in ((("for_user", "Choose a notification recipient"),) if audience == "specific" else ()) + (("subject", "Enter a notification subject"), ("message", "Enter a notification message")):
 				if not str(config.get(key) or "").strip():
 					issues.append(_issue("MISSING_NOTIFICATION_VALUE", message, f"{path}.config.{key}", node_id))
