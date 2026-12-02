@@ -941,9 +941,15 @@ def preview_existing_enrollment(workflow_id=None):
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
 	workflow.check_permission("read")
 	draft = authoring.get_workflow_draft(workflow.name)["draft"]
-	result = existing_enrollment.matching_records(workflow.name, workflow.primary_doctype, draft["graph"], workflow.execution_user)
-	result.pop("names", None)
-	return result
+	result = existing_enrollment.matching_records(
+		workflow.name,
+		workflow.primary_doctype,
+		draft["graph"],
+		workflow.execution_user,
+		scan_limit=existing_enrollment.PREVIEW_SCAN,
+	)
+	# The dialog shows only the count; record names stay on the server.
+	return {key: result[key] for key in ("supported", "count", "capped") if key in result}
 
 
 @frappe.whitelist(methods=["GET"])

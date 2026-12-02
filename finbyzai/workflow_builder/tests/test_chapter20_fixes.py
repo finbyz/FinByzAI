@@ -148,6 +148,36 @@ class TestEnrollExistingOnPublish(IntegrationTestCase):
 		graph = {"start_node_id": "t", "nodes": [{"id": "t", "type": "trigger.manual", "config": {}}], "edges": []}
 		self.assertFalse(matching_records("", "Contact", graph, "Administrator")["supported"])
 
+	def _contacts(self, count):
+		marker = frappe.generate_hash(length=8)
+		for index in range(count):
+			frappe.get_doc({"doctype": "Contact", "first_name": f"WF12 {marker} {index}", "designation": marker}).insert(ignore_permissions=True)
+		return {"kind": "predicate", "field": "designation", "operator": "eq", "value": marker}
+
+	def test_all_mode_with_a_non_condition_trigger_is_not_offered(self):
+		from finbyzai.workflow_builder.existing_enrollment import matching_records
+
+		graph = {"start_node_id": "t", "edges": [], "nodes": [{"id": "t", "type": "trigger.any", "config": {"match_mode": "all", "triggers": [
+			{"type": "trigger.filter_criteria", "config": {"condition": self._contacts(1)}},
+			{"type": "trigger.document_insert", "config": {}},
+		]}}]}
+		self.assertFalse(matching_records("", "Contact", graph, "Administrator")["supported"])
+
+	def test_segment_trigger_with_a_non_segment_filter_is_not_offered(self):
+		from finbyzai.workflow_builder.existing_enrollment import matching_records
+
+		event_filter = {"kind": "predicate", "field": "email_id", "operator": "eq", "value": "x@example.com"}
+		graph = {"start_node_id": "t", "edges": [], "nodes": [{"id": "t", "type": "trigger.event", "config": {
+			"event_topic": "crm.segment.entered", "event_filter": event_filter}}]}
+		self.assertFalse(matching_records("", "Contact", graph, "Administrator")["supported"])
+
+	def test_preview_stops_at_the_scan_limit_and_says_so(self):
+		from finbyzai.workflow_builder.existing_enrollment import matching_records
+
+		graph = {"start_node_id": "t", "edges": [], "nodes": [{"id": "t", "type": "trigger.filter_criteria", "config": {"condition": self._contacts(3)}}]}
+		self.assertFalse(matching_records("", "Contact", graph, "Administrator")["capped"])
+		self.assertTrue(matching_records("", "Contact", graph, "Administrator", scan_limit=1)["capped"])
+
 
 class TestWaitReasons(IntegrationTestCase):
 	"""WF-49: a waiting step says why it waits."""

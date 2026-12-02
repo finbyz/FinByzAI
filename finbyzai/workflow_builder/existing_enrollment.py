@@ -10,13 +10,15 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from .schema import condition_fields, condition_predicates, evaluate_expression, parse_object
+from .schema import condition_fields, condition_predicates, evaluate_expression, event_filter_matches, parse_object
 
 SEGMENT_TOPIC = "crm.segment.entered"
 CRITERIA_TRIGGERS = {"trigger.filter_criteria", "trigger.document_change"}
-# Records read per condition when counting; larger audiences are counted up to this number.
-MAX_SCAN = 50000
+PAGE_SIZE = 500
 SAMPLE_SIZE = 10
+# The publish dialog's count runs in a web request, so it reads at most this many rows and shows "+".
+# Enrolment itself runs in a background job and reads everything.
+PREVIEW_SCAN = 50000
 
 
 def _trigger_specs(graph: dict) -> tuple[list[dict], str]:
@@ -36,75 +38,137 @@ def _trigger_specs(graph: dict) -> tuple[list[dict], str]:
 	return [{"type": str(start.get("type") or ""), "config": config}], "any"
 
 
-def _segments(config: dict) -> list[str] | None:
-	"""Segment names an "enters segment" trigger listens to; None when it is any segment."""
-	names = []
-	for predicate in condition_predicates(config.get("event_filter")):
-		if predicate.get("field") == "segment" and predicate.get("operator") in ("eq", "in"):
-			value = predicate.get("value")
-			names.extend(value if isinstance(value, list) else [value])
-	names = [str(name) for name in names if str(name or "").strip()]
-	return names or None
-
-
-def condition_triggers(graph: dict) -> list[dict]:
-	specs, _mode = _trigger_specs(graph)
+def _condition_triggers(specs: list[dict]) -> list[dict]:
 	return [
 		spec
 		for spec in specs
 		if (spec["type"] in CRITERIA_TRIGGERS and spec["config"].get("condition"))
-		or (spec["type"] == "trigger.event" and spec["config"].get("event_topic") == SEGMENT_TOPIC)
+		or (
+			spec["type"] == "trigger.event"
+			and spec["config"].get("event_topic") == SEGMENT_TOPIC
+			and all(
+				predicate.get("field") == "segment"
+				for predicate in condition_predicates(spec["config"].get("event_filter"))
+			)
+		)
 	]
 
 
-def _rows_matching(doctype: str, condition, user: str | None = None) -> set[str]:
-	if not condition:
-		return set()
+class _ScanBudget:
+	"""Rows a preview may still read. None means no limit."""
+
+	def __init__(self, limit: int | None):
+		self.left = limit
+		self.capped = False
+
+	def take(self, rows: list) -> bool:
+		if self.left is None:
+			return True
+		if self.left <= 0:
+			self.capped = True
+			return False
+		self.left -= len(rows)
+		return True
+
+
+def _pages(query, doctype: str, fields: list[str], filters: dict | None = None, budget: _ScanBudget | None = None, **kwargs):
+	filters = dict(filters or {})
+	while True:
+		if budget and not budget.take([]):
+			break
+		rows = query(
+			doctype, fields=fields, filters=filters, limit_page_length=PAGE_SIZE, order_by="name asc", **kwargs
+		)
+		if not rows:
+			break
+		if budget:
+			budget.take(rows)
+		yield rows
+		if len(rows) < PAGE_SIZE:
+			break
+		filters["name"] = [">", rows[-1].name]
+
+
+def _matching_rows(
+	doctype: str, condition, user: str, record_names: list[str] | None = None, budget: _ScanBudget | None = None
+) -> set[str]:
 	meta = frappe.get_meta(doctype)
-	fields = sorted(field for field in condition_fields(condition) if meta.has_field(field) or field in {"name", "owner", "creation", "modified"})
-	table_fields = [field for field in fields if meta.has_field(field) and meta.get_field(field).fieldtype in frappe.model.table_fields]
-	scalar = [field for field in fields if field not in table_fields]
-	rows = frappe.get_list(doctype, fields=["name", *[field for field in scalar if field != "name"]], limit=MAX_SCAN, order_by="creation asc", user=user)
+	fields = condition_fields(condition)
+	document_fields = sorted(field for field in fields if meta.has_field(field))
+	has_tables = any(meta.get_field(field).fieldtype in frappe.model.table_fields for field in document_fields)
+	scalar = {"name", *fields.intersection({"owner", "creation", "modified"})}
+	scalar.update(field for field in document_fields if meta.get_field(field).fieldtype not in frappe.model.table_fields)
+	if record_names is None:
+		pages = _pages(frappe.get_list, doctype, sorted(scalar), budget=budget, user=user)
+	else:
+		pages = (
+			frappe.get_list(
+				doctype, fields=sorted(scalar), filters={"name": ["in", record_names[start:start + PAGE_SIZE]]},
+				limit_page_length=PAGE_SIZE, user=user,
+			)
+			for start in range(0, len(record_names), PAGE_SIZE)
+		)
+
 	matched = set()
-	for row in rows:
-		record = frappe.get_doc(doctype, row.name) if table_fields else frappe._dict(row, doctype=doctype)
-		if evaluate_expression(condition, record):
-			matched.add(row.name)
+	for rows in pages:
+		for row in rows:
+			record = frappe.get_doc(doctype, row.name) if has_tables else frappe._dict(row, doctype=doctype)
+			if not condition or evaluate_expression(condition, record):
+				matched.add(row.name)
 	return matched
 
 
-def _segment_members(doctype: str, spec: dict, user: str | None = None) -> set[str]:
+def _segment_members(doctype: str, spec: dict, user: str, budget: _ScanBudget | None = None) -> set[str]:
 	if not frappe.db.table_exists("Reach Segment Member"):
 		return set()
-	segments = _segments(spec["config"])
-	filters = {"is_current": 1}
-	segment_filter = {"audience_doctype": doctype, "archived": 0}
-	if segments:
-		segment_filter["name"] = ["in", segments]
-	filters["segment"] = ["in", frappe.get_all("Reach Segment", filters=segment_filter, pluck="name") or [""]]
-	members = set(frappe.get_all("Reach Segment Member", filters=filters, pluck="record_name", limit=MAX_SCAN))
-	condition = spec["config"].get("condition")
-	return members & _rows_matching(doctype, condition, user) if condition and members else members
+	config = spec["config"]
+	members = set()
+	for rows in _pages(frappe.get_all, "Reach Segment", ["name"], {"audience_doctype": doctype, "archived": 0}):
+		names = [row.name for row in rows if event_filter_matches(config.get("event_filter"), {"segment": row.name})]
+		if not names:
+			continue
+		filters = {"is_current": 1, "segment": ["in", names]}
+		for membership in _pages(frappe.get_all, "Reach Segment Member", ["name", "record_name"], filters, budget):
+			members.update(row.record_name for row in membership if row.record_name)
+	return _matching_rows(doctype, config.get("condition"), user, sorted(members))
 
 
-def matching_records(workflow_name: str, primary_doctype: str, graph, execution_user: str | None = None) -> dict:
-	"""Records that already meet the condition triggers and are not yet in this workflow."""
+def _remove_existing_runs(workflow_name: str, names: set[str]):
+	ordered = sorted(names)
+	for start in range(0, len(ordered), PAGE_SIZE):
+		names.difference_update(frappe.get_all(
+			"Automation Run",
+			filters={"workflow": workflow_name, "record_name": ["in", ordered[start:start + PAGE_SIZE]]},
+			pluck="record_name", distinct=True, limit_page_length=0,
+		))
+
+
+def matching_records(
+	workflow_name: str, primary_doctype: str, graph, execution_user: str | None = None, scan_limit: int | None = None
+) -> dict:
+	"""Records that already meet the condition triggers and are not yet in this workflow.
+
+	With scan_limit, at most that many rows are read and "capped" says the count may be higher.
+	"""
 	graph = parse_object(graph, "workflow graph")
-	specs = condition_triggers(graph)
-	if not specs:
+	triggers, mode = _trigger_specs(graph)
+	specs = _condition_triggers(triggers)
+	if not specs or (mode == "all" and len(specs) != len(triggers)):
 		return {"supported": False, "count": 0, "sample": [], "names": []}
-	_all, mode = _trigger_specs(graph)
-	# Read as the workflow's execution user: it can only enrol records it is allowed to see.
+	# Read as the workflow's execution user so preview and enrollment see the same records.
 	user = execution_user or frappe.session.user
-	sets = [
-		_segment_members(primary_doctype, spec, user) if spec["type"] == "trigger.event" else _rows_matching(primary_doctype, spec["config"].get("condition"), user)
+	budget = _ScanBudget(scan_limit)
+	matches = [
+		_segment_members(primary_doctype, spec, user, budget)
+		if spec["type"] == "trigger.event"
+		else _matching_rows(primary_doctype, spec["config"].get("condition"), user, budget=budget)
 		for spec in specs
 	]
-	names = set.intersection(*sets) if mode == "all" and len(sets) == len(_all) else set().union(*sets)
-	if names and workflow_name:
-		names -= set(frappe.get_all("Automation Run", filters={"workflow": workflow_name, "record_name": ["in", list(names)]}, pluck="record_name", limit_page_length=0))
+	names = set.intersection(*matches) if mode == "all" else set.union(*matches)
+	if workflow_name and names:
+		_remove_existing_runs(workflow_name, names)
 	ordered = sorted(names)
-	return {"supported": True, "count": len(ordered), "sample": ordered[:SAMPLE_SIZE], "names": ordered, "capped": any(len(found) >= MAX_SCAN for found in sets)}
+	return {"supported": True, "count": len(ordered), "sample": ordered[:SAMPLE_SIZE], "names": ordered, "capped": budget.capped}
 
 
 def enroll_existing(workflow_name: str, version_name: str) -> dict:
