@@ -52,8 +52,7 @@ def _test_notification(entry: dict, config: dict, record, tester: dict) -> dict:
 	if "in_app" in channels:
 		sent = engine.enqueue_notification_for_user(user, {
 			"type": "Alert",
-			"subject": subject,
-			"email_content": message,
+			**engine._notification_log_text(subject, message),
 			"document_type": record.doctype,
 			"document_name": record.name,
 			"from_user": user,
@@ -122,10 +121,7 @@ def _really_send(entry: dict, node: dict, run, record, outputs: dict, tester: di
 		if node_type == "action.notify_user":
 			return _test_notification(entry, config, record, tester)
 		if node_type == "action.asana":
-			payload = config.get("payload")
-			if isinstance(payload, dict) and payload.get("name"):
-				config["payload"] = {**payload, "name": "[TEST] " + str(payload["name"])}
-			entry["output"] = external.execute_asana(config, record=record, outputs=outputs)
+			entry["output"] = external.execute_asana(config, record=record, outputs=outputs, name_prefix="[TEST] ")
 			return _outcome(entry, REAL, _("Asana task or project really created. Delete it in Asana when done."))
 	except Exception as exc:
 		entry["status"] = "FAILED"

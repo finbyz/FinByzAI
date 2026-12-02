@@ -105,6 +105,10 @@ CONTACT_MERGE_PRIMARY_FLAGS = {
 	"links": (),
 }
 # Filled from the child tables by Contact.validate, or computed: never copied directly.
+# Row identity and audit columns stay with the survivor, not copied from the removed Contact.
+CONTACT_MERGE_CHILD_SKIP_COLUMNS = {
+	"name", "parent", "parentfield", "parenttype", "idx", "owner", "creation", "modified", "modified_by", "docstatus",
+}
 CONTACT_MERGE_SKIP_FIELDS = {"email_id", "phone", "mobile_no", "full_name", "user", "name", "is_primary_contact"}
 
 
@@ -134,7 +138,7 @@ def _copy_contact_data(survivor_name: str, removed_name: str) -> dict:
 			row_key = key(row)
 			if not any(row_key) or row_key in present:
 				continue
-			values = {field: row.get(field) for field in row.meta.get_valid_columns() if field not in {"name", "parent", "parentfield", "parenttype", "idx"}}
+			values = {field: row.get(field) for field in row.meta.get_valid_columns() if field not in CONTACT_MERGE_CHILD_SKIP_COLUMNS}
 			for flag in CONTACT_MERGE_PRIMARY_FLAGS[table]:
 				# Keep the removed Contact's primary flag only when the survivor has none of that kind.
 				if values.get(flag) and any(existing.get(flag) for existing in survivor.get(table) or []):
@@ -167,6 +171,16 @@ def _notification_email_html(message: str, record, record_url: str) -> str:
 	body = escape_html(message or "").replace("\n", "<br>")
 	label = escape_html(f"{_(record.doctype)} {record.name}")
 	return f'<p>{body}</p><p><a href="{escape_html(record_url)}">{label}</a></p>'
+
+
+def _notification_log_text(subject: str, message: str) -> dict:
+	"""Subject and body for an in-app Notification Log, escaped because Desk shows them as HTML.
+
+	Both can hold record values (for example a Lead name from a public web form).
+	"""
+	from frappe.utils import escape_html
+
+	return {"subject": escape_html(subject or ""), "email_content": escape_html(message or "").replace("\n", "<br>")}
 
 
 def _render_record_text(value, record) -> str:
@@ -1371,7 +1385,9 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 			"kept": "enrolled" if survivor == record.name else "match",
 			"copied": copied,
 			"matched_fields": [next(iter(item)) for item in predicates],
-			"deleted": True,
+			# The enrolled Contact is only deleted when the match is kept. The path ends either way.
+			"deleted": removed == record.name,
+			"terminate_path": True,
 		}
 	elif node_type == "action.unassign_record":
 		check_execution_permission(record, "write")
@@ -1454,8 +1470,7 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 			if "in_app" in channels:
 				delivered = enqueue_notification_for_user(recipient, {
 					"type": "Alert",
-					"subject": subject,
-					"email_content": message,
+					**_notification_log_text(subject, message),
 					"document_type": record.doctype,
 					"document_name": record.name,
 					"from_user": current_execution_user(),
@@ -2775,14 +2790,28 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 			frappe.db.rollback(save_point=EXTERNAL_FINALIZE_SAVEPOINT)
 		else:
 			frappe.db.rollback()
-		_record_external_finalize_failure(ledger.name, token.name, attempt_name, node["type"], exc)
+		# Log first and keep the log: recording the failure takes the same row locks
+		# that just failed, so it can fail too.
 		frappe.log_error(
 			title=_("Workflow step could not be finished"),
 			reference_doctype="Automation Run",
 			reference_name=run.name,
 		)
 		if not frappe.in_test:
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep
+		try:
+			_record_external_finalize_failure(ledger.name, token.name, attempt_name, node["type"], exc)
+		except Exception:
+			if not frappe.in_test:
+				frappe.db.rollback()
+			# The effect stays PROCESSING; recover_stale_external_effects quarantines it later.
+			frappe.log_error(
+				title=_("Workflow step failure could not be recorded"),
+				reference_doctype="Automation Run",
+				reference_name=run.name,
+			)
+		if not frappe.in_test:
+			frappe.db.commit()  # nosemgrep
 
 
 EXTERNAL_FINALIZE_SAVEPOINT = "automation_external_finalize"
@@ -2833,16 +2862,17 @@ def _record_external_finalize_failure(ledger_name, token_name, attempt_name, nod
 	if ledger.status != "PROCESSING" or token.status != "WAITING" or run.status in RUN_TERMINAL_STATUSES:
 		return
 	error = str(exc)[:2000]
-	if node_type in ROLLBACK_SAFE_EXTERNAL_NODE_TYPES:
+	if node_type in ROLLBACK_SAFE_EXTERNAL_NODE_TYPES and attempt_name:
 		ledger.status = "FAILED"
 		ledger.result_json = json.dumps({"error": error, "rolled_back": True})
 		ledger.completed_at = now_datetime()
 		ledger.save(ignore_permissions=True)
-		if attempt_name:
-			attempt = frappe.get_doc("Automation Action Attempt", attempt_name, for_update=True)
-			_handle_failure(run, token, attempt, exc)
-			return
+		attempt = frappe.get_doc("Automation Action Attempt", attempt_name, for_update=True)
+		_handle_failure(run, token, attempt, exc)
+		return
 	else:
+		# Without an attempt there is no failure path for the token, so the effect stays
+		# PROCESSING and stale recovery quarantines it with this reason instead of the run hanging.
 		ledger.result_json = json.dumps({"finalize_error": error})
 		ledger.save(ignore_permissions=True)
 	token.error_message = error

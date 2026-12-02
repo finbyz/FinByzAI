@@ -48,7 +48,8 @@ class TestModeTest(TestCase):
 		self.assertEqual(mail.call_args.kwargs["test_recipient"], "me@example.com")
 		self.assertEqual(sms.call_args.args[1]["recipient"], "+41791111111")
 		self.assertTrue(sms.call_args.args[1]["message"].startswith("[TEST]"))
-		self.assertEqual(asana.call_args.args[0]["payload"]["name"], "[TEST] Call back")
+		# The prefix is applied inside execute_asana, after the mapped task name.
+		self.assertEqual(asana.call_args.kwargs["name_prefix"], "[TEST] ")
 		self.assertEqual([steps[i]["test_outcome"] for i in ("mail", "sms", "wait", "set", "hook", "asana")],
 			[test_mode.REAL, test_mode.REAL, test_mode.SKIPPED, test_mode.SIMULATED, test_mode.SKIPPED, test_mode.REAL])
 		self.assertIn("2026-11-20 09:00:00", steps["wait"]["test_note"])

@@ -18,7 +18,7 @@ PAGE_SIZE = 500
 SAMPLE_SIZE = 10
 # The publish dialog's count runs in a web request, so it reads at most this many rows and shows "+".
 # Enrolment itself runs in a background job and reads everything.
-PREVIEW_SCAN = 50000
+PREVIEW_SCAN = 5000
 
 
 def _trigger_specs(graph: dict) -> tuple[list[dict], str]:
@@ -89,31 +89,57 @@ def _pages(query, doctype: str, fields: list[str], filters: dict | None = None, 
 		filters["name"] = [">", rows[-1].name]
 
 
+def _attach_child_rows(doctype: str, rows: list, table_fields: list) -> None:
+	"""Load the condition's child-table rows for a whole page in one query per table, not per record."""
+	names = [row.name for row in rows]
+	for field in table_fields:
+		children: dict[str, list] = {}
+		for child in frappe.get_all(
+			field.options,
+			filters={"parent": ["in", names], "parenttype": doctype, "parentfield": field.fieldname},
+			fields=["*"],
+			order_by="idx asc",
+			limit_page_length=0,
+		):
+			children.setdefault(child.parent, []).append(child)
+		for row in rows:
+			row[field.fieldname] = children.get(row.name, [])
+
+
+def _name_pages(doctype: str, fields: list[str], user: str, record_names: list[str], budget: _ScanBudget | None):
+	for start in range(0, len(record_names), PAGE_SIZE):
+		chunk = record_names[start:start + PAGE_SIZE]
+		if budget and not budget.take([]):
+			break
+		if budget:
+			budget.take(chunk)
+		yield frappe.get_list(
+			doctype, fields=fields, filters={"name": ["in", chunk]}, limit_page_length=PAGE_SIZE, user=user
+		)
+
+
 def _matching_rows(
 	doctype: str, condition, user: str, record_names: list[str] | None = None, budget: _ScanBudget | None = None
 ) -> set[str]:
 	meta = frappe.get_meta(doctype)
 	fields = condition_fields(condition)
 	document_fields = sorted(field for field in fields if meta.has_field(field))
-	has_tables = any(meta.get_field(field).fieldtype in frappe.model.table_fields for field in document_fields)
+	table_fields = [
+		meta.get_field(field) for field in document_fields if meta.get_field(field).fieldtype in frappe.model.table_fields
+	]
 	scalar = {"name", *fields.intersection({"owner", "creation", "modified"})}
 	scalar.update(field for field in document_fields if meta.get_field(field).fieldtype not in frappe.model.table_fields)
 	if record_names is None:
 		pages = _pages(frappe.get_list, doctype, sorted(scalar), budget=budget, user=user)
 	else:
-		pages = (
-			frappe.get_list(
-				doctype, fields=sorted(scalar), filters={"name": ["in", record_names[start:start + PAGE_SIZE]]},
-				limit_page_length=PAGE_SIZE, user=user,
-			)
-			for start in range(0, len(record_names), PAGE_SIZE)
-		)
+		pages = _name_pages(doctype, sorted(scalar), user, record_names, budget)
 
 	matched = set()
 	for rows in pages:
+		if table_fields and rows:
+			_attach_child_rows(doctype, rows, table_fields)
 		for row in rows:
-			record = frappe.get_doc(doctype, row.name) if has_tables else frappe._dict(row, doctype=doctype)
-			if not condition or evaluate_expression(condition, record):
+			if not condition or evaluate_expression(condition, frappe._dict(row, doctype=doctype)):
 				matched.add(row.name)
 	return matched
 
@@ -130,7 +156,7 @@ def _segment_members(doctype: str, spec: dict, user: str, budget: _ScanBudget | 
 		filters = {"is_current": 1, "segment": ["in", names]}
 		for membership in _pages(frappe.get_all, "Reach Segment Member", ["name", "record_name"], filters, budget):
 			members.update(row.record_name for row in membership if row.record_name)
-	return _matching_rows(doctype, config.get("condition"), user, sorted(members))
+	return _matching_rows(doctype, config.get("condition"), user, sorted(members), budget)
 
 
 def _remove_existing_runs(workflow_name: str, names: set[str]):
@@ -178,7 +204,9 @@ def enroll_existing(workflow_name: str, version_name: str) -> dict:
 	version = frappe.get_doc("Automation Workflow Version", version_name)
 	result = matching_records(workflow_name, version.primary_doctype, version.graph_json, version.execution_user)
 	enrolled = 0
-	for name in result["names"]:
+	for position, name in enumerate(result["names"], start=1):
+		# A failed record must not leave half its writes behind for the next commit.
+		frappe.db.savepoint("workflow_existing_enrollment")
 		try:
 			enrolled += bool(
 				enroll(
@@ -193,9 +221,11 @@ def enroll_existing(workflow_name: str, version_name: str) -> dict:
 				)
 			)
 		except Exception:
+			frappe.db.rollback(save_point="workflow_existing_enrollment")
 			frappe.log_error(title=_("Workflow: enrolling an existing record failed"), message=f"{workflow_name} {name}")
-		if enrolled and enrolled % 200 == 0:
-			frappe.db.commit()
+		if position % 200 == 0:
+			# Long background job: commit in batches.
+			frappe.db.commit()  # nosemgrep
 	return {"enrolled": enrolled, "candidates": result["count"]}
 
 

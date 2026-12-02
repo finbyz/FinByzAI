@@ -413,3 +413,73 @@ class TestStepStatistics(IntegrationTestCase):
 		events = [c.args[1] for c in append.call_args_list]
 		self.assertIn("RUN_GOAL_MET", events)
 		self.assertIn("RUN_COMPLETED", events)
+
+
+class TestReviewFixes(IntegrationTestCase):
+	"""Fixes from the 2026-12-02 review of the unpushed workflow commits."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+
+	def test_asana_rate_limit_on_field_lookup_is_retried(self):
+		from unittest.mock import patch
+
+		from asana_integration.client import AsanaAPIError
+
+		from finbyzai.workflow_builder import external
+		from finbyzai.workflow_builder.errors import AutomationTransientError
+
+		config = {"project_gid": "P1", "custom_fields": [{"gid": "F1", "value": {"kind": "literal", "value": "x"}}]}
+		with patch("asana_integration.client.list_project_custom_fields", side_effect=AsanaAPIError(status=429)), \
+				self.assertRaises(AutomationTransientError):
+			external._asana_mapped_fields(config, "create_task", record=None, outputs={})
+
+	def test_asana_test_prefix_is_kept_with_a_mapped_task_name(self):
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import external
+
+		settings = frappe._dict(enabled=1, workspace_gid="W1")
+		with patch("frappe.get_installed_apps", return_value=["frappe", "asana_integration"]), \
+				patch("frappe.get_cached_doc", return_value=settings), \
+				patch.object(external, "_asana_mapped_fields", return_value={"name": "Solar AG"}), \
+				patch("asana_integration.client.create_task", return_value={"gid": "T1", "name": "x"}) as create:
+			external.execute_asana({"operation": "create_task"}, record=None, outputs={}, name_prefix="[TEST] ")
+		self.assertEqual(create.call_args.args[0]["name"], "[TEST] Solar AG")
+
+	def test_in_app_notification_text_is_escaped(self):
+		from finbyzai.workflow_builder.engine import _notification_log_text
+
+		text = _notification_log_text("<img src=x onerror=alert(1)>", "Hi <b>\nthere")
+		self.assertNotIn("<img", text["subject"])
+		self.assertEqual(text["email_content"], "Hi &lt;b&gt;<br>there")
+
+	def test_failed_existing_enrolment_leaves_no_partial_writes(self):
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import engine, existing_enrollment
+
+		marker = f"wf-review-{frappe.generate_hash(length=8)}"
+
+		def enroll(workflow_name, doctype, name, **kwargs):
+			# A database write, then a failure for one record.
+			frappe.db.set_default(f"{marker}-{name}", "written")
+			if name == "bad":
+				raise RuntimeError("enrol failed")
+			return {"run": name}
+
+		version = frappe._dict(primary_doctype="Lead", graph_json="{}", execution_user="Administrator")
+		real_get_doc = frappe.get_doc
+
+		def get_doc(*args, **kwargs):
+			return version if args[:1] == ("Automation Workflow Version",) else real_get_doc(*args, **kwargs)
+
+		with patch("frappe.get_doc", side_effect=get_doc), \
+				patch.object(existing_enrollment, "matching_records", return_value={"names": ["good", "bad"], "count": 2}), \
+				patch.object(engine, "enroll", side_effect=enroll), \
+				patch.object(frappe, "log_error"):
+			result = existing_enrollment.enroll_existing("WF-1", "WF-1-v1")
+		self.assertEqual(result["enrolled"], 1)
+		self.assertEqual(frappe.db.get_default(f"{marker}-good"), "written")
+		self.assertIsNone(frappe.db.get_default(f"{marker}-bad"))

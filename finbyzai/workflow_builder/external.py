@@ -381,7 +381,12 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 		# EM-11: an email built with its own Unsubscribe link gets no second one.
 		# The footer is only the fallback for marketing content without that link,
 		# such as a quick email, so every marketing email can still be opted out of.
-		if subscription_topic != "Transactional" and consent_urls["unsubscribe_url"] not in message:
+		# The template may HTML-escape the link ("&" as "&amp;"), so look for both spellings.
+		unsubscribe_url = str(consent_urls.get("unsubscribe_url") or "")
+		has_own_link = bool(unsubscribe_url) and (
+			unsubscribe_url in message or frappe.utils.escape_html(unsubscribe_url) in message
+		)
+		if subscription_topic != "Transactional" and not has_own_link:
 			message = delivery_footer(message, consent_urls, language=language)
 	# Keep Communication and Email Queue atomic. Without the Communication link,
 	# a successfully delivered workflow email disappears from the record activity
@@ -683,7 +688,12 @@ def _asana_mapped_fields(config: dict, operation: str, *, record, outputs) -> di
 		if project:
 			from asana_integration import client as asana_client
 
-			fields = {str(field.get("gid")): field for field in (asana_client.list_project_custom_fields(project) or {}).get("data") or []}
+			try:
+				response = asana_client.list_project_custom_fields(project)
+			except Exception as exc:
+				# A rate limit or outage here must retry like the task call itself.
+				raise _asana_failure(exc, "list_project_custom_fields") from exc
+			fields = {str(field.get("gid")): field for field in (response or {}).get("data") or []}
 		custom = {}
 		for row in rows:
 			value = _asana_value(row.get("value"), record=record, outputs=outputs)
@@ -695,7 +705,18 @@ def _asana_mapped_fields(config: dict, operation: str, *, record, outputs) -> di
 	return payload
 
 
-def execute_asana(config: dict, *, record, outputs: dict[str, Any]) -> dict:
+def _asana_failure(exc: Exception, operation: str) -> Exception:
+	"""Map an Asana client error to a retryable or a final workflow error."""
+	status = cint(getattr(exc, "status", 0) or getattr(getattr(exc, "response", None), "status_code", 0))
+	if status == 429 or status >= 500:
+		return AutomationTransientError(_("Asana temporarily rejected the request."))
+	if status == 404 and operation in {"update_task", "create_subtask"}:
+		# Asana can answer 404 for a task a few seconds after creating it; retry before failing.
+		return AutomationTransientError(_("Asana does not know this task yet; retrying."))
+	return AutomationError(_("Asana rejected the request: {0}").format(str(exc)[:500]))
+
+
+def execute_asana(config: dict, *, record, outputs: dict[str, Any], name_prefix: str = "") -> dict:
 	if "asana_integration" not in frappe.get_installed_apps():
 		raise AutomationError(_("The Asana Integration app is not installed."))
 	settings = frappe.get_cached_doc("Asana Settings")
@@ -707,6 +728,9 @@ def execute_asana(config: dict, *, record, outputs: dict[str, Any]) -> dict:
 		payload = {}
 	# WF-44/45: fields mapped in the editor win over the advanced JSON payload.
 	payload.update(_asana_mapped_fields(config, operation, record=record, outputs=outputs))
+	if name_prefix and payload.get("name"):
+		# Applied after the mapped fields, so a test run's prefix is never overwritten.
+		payload["name"] = f"{name_prefix}{payload['name']}"
 	if not payload or len(json.dumps(payload, default=str)) > 128 * 1024:
 		raise AutomationError(_("Enter at least a task name, or Asana fields no larger than 128 KiB."))
 	target_gid = str(_resolve_tree(config.get("target_gid"), record=record, outputs=outputs) or "").strip()
@@ -740,13 +764,7 @@ def execute_asana(config: dict, *, record, outputs: dict[str, Any]) -> dict:
 	except AutomationError:
 		raise
 	except Exception as exc:
-		status = cint(getattr(exc, "status", 0) or getattr(getattr(exc, "response", None), "status_code", 0))
-		if status == 429 or status >= 500:
-			raise AutomationTransientError(_("Asana temporarily rejected the request.")) from exc
-		if status == 404 and operation in {"update_task", "create_subtask"}:
-			# Asana can answer 404 for a task a few seconds after creating it; retry before failing.
-			raise AutomationTransientError(_("Asana does not know this task yet; retrying.")) from exc
-		raise AutomationError(_("Asana rejected the request: {0}").format(str(exc)[:500])) from exc
+		raise _asana_failure(exc, operation) from exc
 	if not isinstance(response, dict):
 		response = {"value": str(response)}
 	return {

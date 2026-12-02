@@ -91,7 +91,12 @@ def ensure_workflow_draft(workflow_name: str, trigger_type: str = "trigger.manua
 def _draft(workflow_name: str, *, for_update: bool = False):
 	name = frappe.db.get_value("Automation Workflow Draft", {"workflow": workflow_name}, "name")
 	if not name and frappe.db.exists("Automation Workflow", workflow_name):
+		# Check access before writing anything for this caller.
+		_workflow(workflow_name, "read")
 		name = ensure_workflow_draft(workflow_name)
+		# Frappe does not commit GET requests; without this flag the draft would be
+		# rolled back and created again on every load of the editor.
+		frappe.local.flags.commit = True
 	if not name:
 		raise AutomationError(_("Workflow draft is missing."))
 	doc = frappe.get_doc("Automation Workflow Draft", name, for_update=for_update)
