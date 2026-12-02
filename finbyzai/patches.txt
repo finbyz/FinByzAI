@@ -11,3 +11,4 @@ finbyzai.patches.v16_0.create_missing_workflow_drafts
 finbyzai.patches.v16_0.record_goal_step_events
 
 finbyzai.patches.v16_0.set_default_ai_agent_max_iterations
+finbyzai.patches.v16_0.add_claude_llms
