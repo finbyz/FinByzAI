@@ -22,6 +22,9 @@ LLMS = [
     {"name": "anthropic/claude-opus-4-20250514", "provider": "Anthropic", "title": "Anthropic Claude Opus 4", "size": "Large", "is_reasoning": 1, "supports_vision": 1, "supports_image_generation": 0, "is_embedding_model": 0, "enabled": 1},
     {"name": "anthropic/claude-opus-4-1-20250805", "provider": "Anthropic", "title": "Anthropic Claude Opus 4.1", "size": "Large", "is_reasoning": 1, "supports_vision": 1, "supports_image_generation": 0, "is_embedding_model": 0, "enabled": 1},
     {"name": "anthropic/claude-sonnet-4-20250514", "provider": "Anthropic", "title": "Anthropic Claude Sonnet 4", "size": "Medium", "is_reasoning": 1, "supports_vision": 1, "supports_image_generation": 0, "is_embedding_model": 0, "enabled": 1},
+    {"name": "anthropic/claude-haiku-5-5", "provider": "Anthropic", "title": "Anthropic Claude Haiku 5.5", "size": "Small", "is_reasoning": 1, "supports_vision": 1, "supports_image_generation": 0, "is_embedding_model": 0, "enabled": 1},
+    {"name": "anthropic/claude-sonnet-5-5", "provider": "Anthropic", "title": "Anthropic Claude Sonnet 5.5", "size": "Medium", "is_reasoning": 1, "supports_vision": 1, "supports_image_generation": 0, "is_embedding_model": 0, "enabled": 1},
+    {"name": "anthropic/claude-opus-5-5", "provider": "Anthropic", "title": "Anthropic Claude Opus 5.5", "size": "Large", "is_reasoning": 1, "supports_vision": 1, "supports_image_generation": 0, "is_embedding_model": 0, "enabled": 1},
 
     # ── DeepSeek ──
     {"name": "deepseek/deepseek-chat", "provider": "DeepSeek", "title": "DeepSeek Chat", "size": "Large", "is_reasoning": 0, "supports_vision": 0, "supports_image_generation": 0, "is_embedding_model": 0, "enabled": 1},

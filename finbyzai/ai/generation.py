@@ -43,6 +43,8 @@ class GenerationPolicy:
 
     @property
     def ignores_sampling(self):
+        if self._anthropic_without_sampling():
+            return True
         gemini = re.search(r"gemini-(\d+)(?:\.(\d+))?", self.native)
         if gemini and (int(gemini[1]), int(gemini[2] or 0)) >= (3, 6):
             return True
@@ -97,6 +99,15 @@ class GenerationPolicy:
             for key in SAMPLING:
                 params.pop(key, None)
         return params
+
+    def _anthropic_without_sampling(self):
+        # Direct Anthropic API: Claude Opus 4.7 and later (incl. all 5.x models) reject temperature/top_p/top_k.
+        # Only the direct provider; OpenRouter handles this on its side.
+        claude = re.match(r"anthropic/claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d+))?(?:-|$)", self.model)
+        if not claude:
+            return False
+        minor = int(claude[2]) if claude[2] and len(claude[2]) <= 2 else 0
+        return (int(claude[1]), minor) >= (4, 7)
 
     def _litellm_rejects_temperature(self):
         # e.g. gemini-3.5-flash-lite: litellm raises UnsupportedParamsError if temperature is sent.
