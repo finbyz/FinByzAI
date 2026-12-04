@@ -8,7 +8,7 @@
 	const automations = async (doctype) => {
 		if (!cache[doctype]) {
 			cache[doctype] = frappe
-				.xcall(METHOD + "button_automations", { doctype })
+				.xcall(METHOD + "button_automations", { doctype }, "GET")
 				.catch(() => []);
 		}
 		return cache[doctype];
