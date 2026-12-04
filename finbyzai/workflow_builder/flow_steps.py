@@ -102,14 +102,25 @@ def execute_flow_agent(run, token, node, record, value_record, outputs) -> dict:
 	# Saved before the start, so a fast callback always finds the row it needs.
 	ledger.result_json = json.dumps({"kind": FLOW_KIND, "due_at": str(due_at), "node_id": node["id"]})
 	ledger.save(ignore_permissions=True)
-	flow_run = hub_adapters.start_agent_run(
-		agent,
-		_render(config.get("prompt"), value_record, outputs),
-		run_as=config.get("run_as"),
-		reference_doctype="Automation Effect Ledger",
-		reference_name=ledger.name,
-		on_complete=ON_COMPLETE,
-	)
+	try:
+		flow_run = hub_adapters.start_agent_run(
+			agent,
+			_render(config.get("prompt"), value_record, outputs),
+			run_as=config.get("run_as"),
+			reference_doctype="Automation Effect Ledger",
+			reference_name=ledger.name,
+			on_complete=ON_COMPLETE,
+		)
+	except Exception as exc:
+		if not hub_adapters.is_budget_exceeded(exc):
+			raise
+		# The bridge checks the budget again as it starts; nothing was started, so close the effect.
+		output = {"status": "BUDGET_EXCEEDED", "error": str(exc)}
+		ledger.status = "FAILED"
+		ledger.result_json = json.dumps({**output, "handle": "failed"})
+		ledger.completed_at = now_datetime()
+		ledger.save(ignore_permissions=True)
+		return _done("failed", output)
 	state = {"kind": FLOW_KIND, "due_at": str(due_at), "node_id": node["id"], "flow_run": getattr(flow_run, "name", flow_run)}
 	ledger.result_json = json.dumps(state)
 	ledger.save(ignore_permissions=True)
@@ -144,6 +155,8 @@ def on_flow_run_complete(flow_run) -> None:
 	if not handle:
 		return  # Running or Paused: not finished yet
 	output = {"flow_run": flow_run.name, "status": status.upper()}
+	if handle != "success" and getattr(flow_run, "error", None):
+		output["error"] = str(flow_run.error)[:500]
 	if handle == "success":
 		node_schema = _node_output_schema(flow_run.reference_name)
 		value, problem = _check_output_schema(flow_run.output, node_schema)

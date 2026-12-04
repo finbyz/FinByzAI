@@ -110,10 +110,24 @@ Answer to check:
 CLASSIFY_SYSTEM = "You sort a text into one of the given labels. Pick the label that fits best."
 CLASSIFY_USER = "{{ text }}"
 
+# Workflow "Understand with AI" keeps its own prompt text; these functions only pass it through,
+# so a site can move that step onto AI Functions (site config finbyzai_ai_generate_via_functions).
+PASS_THROUGH_SYSTEM = "{{ system }}"
+PASS_THROUGH_USER = "{{ prompt }}"
+WORKFLOW_TEXT_FUNCTIONS = {
+	"summarize": "Summarize or extract text for the workflow step Understand with AI.",
+	"draft": "Draft a reply for the workflow step Understand with AI.",
+	"answer": "Answer a question for the workflow step Understand with AI.",
+}
+
 
 def prompts() -> list[dict[str, Any]]:
 	return [
 		{"name": "classify", "category": "Workflow", "system": CLASSIFY_SYSTEM, "user": CLASSIFY_USER},
+		*(
+			{"name": name, "category": "Workflow", "system": PASS_THROUGH_SYSTEM, "user": PASS_THROUGH_USER}
+			for name in WORKFLOW_TEXT_FUNCTIONS
+		),
 		{"name": "job_skills_extractor", "category": "HR", "system": SKILLS_SYSTEM, "user": SKILLS_USER},
 		{"name": "faq_generator", "category": "Website", "system": FAQ_SYSTEM, "user": FAQ_USER},
 		{"name": "meeting_mom", "category": "Meetings", "system": MOM_SYSTEM, "user": MOM_USER},
@@ -134,6 +148,17 @@ def functions() -> list[dict[str, Any]]:
 			"temperature": 0,
 			"timeout": 20,
 		},
+		*(
+			{
+				"name": name,
+				"kind": "Text",
+				"prompt": name,
+				"description": description,
+				"models": ["anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"],
+				"timeout": 60,
+			}
+			for name, description in WORKFLOW_TEXT_FUNCTIONS.items()
+		),
 		{
 			"name": "job_skills_extractor",
 			"kind": "Extract",

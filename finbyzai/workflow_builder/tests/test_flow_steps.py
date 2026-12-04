@@ -168,6 +168,20 @@ class TestRunFlowAgent(IntegrationTestCase):
 		self.assertEqual(result["handle"], "failed")
 		self.assertEqual(result["output"]["status"], "BUDGET_EXCEEDED")
 
+	def test_budget_stop_inside_the_bridge_closes_the_effect_and_takes_failed_path(self):
+		class BudgetExceeded(Exception):
+			pass
+
+		ledger = FakeLedger(name="EFF-1", status="STARTED", result_json=None)
+		result, _start = self.run_step(ledger, start=Mock(side_effect=BudgetExceeded("kill switch")))
+		self.assertEqual((result["handle"], result["output"]["status"]), ("failed", "BUDGET_EXCEEDED"))
+		self.assertEqual(ledger.status, "FAILED")
+
+	def test_other_start_errors_are_raised_not_swallowed(self):
+		ledger = FakeLedger(name="EFF-1", status="STARTED", result_json=None)
+		with self.assertRaises(RuntimeError):
+			self.run_step(ledger, start=Mock(side_effect=RuntimeError("no such agent")))
+
 	def test_run_as_administrator_is_refused(self):
 		engine_claim = Mock()
 		with patch("finbyzai.workflow_builder.engine._claim_effect", engine_claim), self.assertRaises(AutomationError):
@@ -328,3 +342,65 @@ class TestLegacyAndAdapters(IntegrationTestCase):
 		with patch.object(hub_adapters, "_load", return_value=module):
 			self.assertEqual(hub_adapters.run_function("score", {"a": 1}, reference_doctype="Lead", reference_name="L1")["output"], 1)
 		module.run_function.assert_called_once_with("score", {"a": 1}, reference_doctype="Lead", reference_name="L1")
+
+
+class TestUnderstandWithAIOnFunctions(IntegrationTestCase):
+	SNAPSHOT = {"prompt_mode": "inline", "output_format": "text"}
+
+	def conf(self, on):
+		return patch("frappe.conf", new=frappe._dict({"finbyzai_ai_generate_via_functions": 1} if on else {}))
+
+	def test_off_by_default(self):
+		from finbyzai.workflow_builder.ai_support import use_hub_function
+
+		with self.conf(False):
+			self.assertFalse(use_hub_function("action.ai_generate", self.SNAPSHOT, {}))
+
+	def test_only_plain_text_inline_generate_steps_move(self):
+		from finbyzai.workflow_builder.ai_support import use_hub_function
+
+		with self.conf(True):
+			self.assertTrue(use_hub_function("action.ai_generate", self.SNAPSHOT, {}))
+			self.assertFalse(use_hub_function("action.ai_support_agent", self.SNAPSHOT, {}))
+			self.assertFalse(use_hub_function("action.ai_generate", {"prompt_mode": "inline", "output_format": "json"}, {}))
+			self.assertFalse(use_hub_function("action.ai_generate", {"prompt_mode": "profile", "output_format": "text"}, {}))
+
+	def test_prompt_goes_through_the_function_for_the_mode(self):
+		from finbyzai.workflow_builder import ai_support
+
+		run_function = Mock(return_value={"output": "Hello", "confidence": None, "ai_call": "AIC-1"})
+		run = SimpleNamespace(name="RUN-1", record_doctype="Lead", record_name="LEAD-1")
+		with (
+			patch.object(ai_support, "_provider_prompt", return_value=("SYS", "HUMAN")),
+			patch.object(hub_adapters, "run_function", run_function),
+			patch("frappe.db.get_value", return_value=frappe._dict(input_tokens=11, output_tokens=7)),
+		):
+			response = ai_support._invoke_function("action.ai_generate", "draft_reply", self.SNAPSHOT, {}, {}, [], {}, run=run)
+		self.assertEqual(run_function.call_args.args, ("draft", {"system": "SYS", "prompt": "HUMAN"}))
+		self.assertEqual(run_function.call_args.kwargs, {"reference_doctype": "Lead", "reference_name": "LEAD-1"})
+		self.assertEqual(response.content, "Hello")
+		self.assertEqual(response.usage_metadata, {"input_tokens": 11, "output_tokens": 7})
+
+	def test_test_ai_path_uses_the_record(self):
+		from finbyzai.workflow_builder import ai_support
+
+		run_function = Mock(return_value={"output": "x", "confidence": None, "ai_call": None})
+		with (
+			patch.object(ai_support, "_provider_prompt", return_value=("S", "H")),
+			patch.object(hub_adapters, "run_function", run_function),
+		):
+			ai_support._invoke_function("action.ai_generate", "summarize", self.SNAPSHOT, {}, {}, [], {}, record=frappe._dict(doctype="Lead", name="LEAD-9"))
+		self.assertEqual(run_function.call_args.args[0], "summarize")
+		self.assertEqual(run_function.call_args.kwargs, {"reference_doctype": "Lead", "reference_name": "LEAD-9"})
+
+	def test_every_shipped_function_has_its_prompt(self):
+		from finbyzai.hub import builtin_functions
+
+		prompt_names = {row["name"] for row in builtin_functions.prompts()}
+		functions = {row["name"]: row for row in builtin_functions.functions()}
+		for name in ("summarize", "draft", "answer"):
+			self.assertEqual(functions[name]["kind"], "Text")
+			self.assertIn(functions[name]["prompt"], prompt_names)
+		for name, row in functions.items():
+			self.assertIn(row["prompt"], prompt_names, name)
+		self.assertTrue(set(flow_steps.LEGACY_MODE_TO_FUNCTION.values()) <= set(functions))

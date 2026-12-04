@@ -1068,6 +1068,44 @@ def _invoke_profile(snapshot: dict, config: dict, context: dict, sources: list[d
 	return llm.invoke([SystemMessage(content=system), HumanMessage(content=human)])
 
 
+def use_hub_function(node_type: str, snapshot: dict, config: dict) -> bool:
+	"""Plain-text "Understand with AI" steps may run on hub AI Functions, once a site turns it on.
+
+	Off by default: the old path stays until a live model run has been compared on the new one.
+	Steps that must return structured JSON keep the old path."""
+	return bool(
+		frappe.conf.get("finbyzai_ai_generate_via_functions")
+		and node_type == "action.ai_generate"
+		and snapshot.get("prompt_mode") == "inline"
+		and (config.get("output_format") == "text" or snapshot.get("output_format") == "text")
+	)
+
+
+def _invoke_function(node_type: str, mode: str, snapshot: dict, config: dict, context: dict, sources: list[dict], schema: dict, *, run=None, record=None):
+	"""Send the same prompt text the old path would, through an AI Function. The hub logs the
+	model call as an AI Call. Returns what the rest of the caller reads (content and usage)."""
+	from types import SimpleNamespace
+
+	from finbyzai.workflow_builder import hub_adapters
+	from finbyzai.workflow_builder.flow_steps import legacy_ai_generate_to_function
+
+	system, human = _provider_prompt(snapshot, config, context, sources, schema)
+	function = legacy_ai_generate_to_function({**config, "mode": mode})["function"]
+	target = run or record
+	reference = (getattr(target, "record_doctype", None) or getattr(target, "doctype", None), getattr(target, "record_name", None) or getattr(target, "name", None))
+	with hub_adapters.ai_context(workflow_run=getattr(run, "name", None)):
+		result = hub_adapters.run_function(
+			function, {"system": system, "prompt": human}, reference_doctype=reference[0], reference_name=reference[1]
+		)
+	usage = {}
+	if result.get("ai_call"):
+		usage = frappe.db.get_value("AI Call", result["ai_call"], ["input_tokens", "output_tokens"], as_dict=True) or {}
+	return SimpleNamespace(
+		content=str(result.get("output") or ""),
+		usage_metadata={"input_tokens": cint(usage.get("input_tokens")), "output_tokens": cint(usage.get("output_tokens"))},
+	)
+
+
 def _support_policy(result: dict, config: dict, context: dict, *, turn_count: int) -> tuple[str, str | None]:
 	plain_context = canonical_json(context)
 	if any(pattern.search(plain_context) for pattern in HUMAN_REQUEST_PATTERNS):
@@ -1242,8 +1280,11 @@ def execute_ai_action(
 		) + "\n" + "\n".join(str(row.get("content") or "") for row in context.get("conversation") or [])
 		sources = _knowledge_sources(snapshot, query[:20000], limit=cint(config.get("knowledge_limit") or 5))
 		schema = output_schema_for_node(node_type, mode)
-		response = _invoke_profile(snapshot, config, context, sources, schema)
-		
+		if use_hub_function(node_type, snapshot, config):
+			response = _invoke_function(node_type, mode, snapshot, config, context, sources, schema, run=run)
+		else:
+			response = _invoke_profile(snapshot, config, context, sources, schema)
+
 		is_plain_text = bool(
 			node_type == "action.ai_generate"
 			and (config.get("output_format") == "text" or snapshot.get("output_format") == "text")
@@ -1424,8 +1465,11 @@ def test_ai_action(
 		query += "\n" + "\n".join(str(row.get("content") or "") for row in context.get("conversation") or [])
 		sources = _knowledge_sources(snapshot, query[:20000], limit=cint(config.get("knowledge_limit") or 5))
 		schema = output_schema_for_node(node_type, mode)
-		response = _invoke_profile(snapshot, config, context, sources, schema)
-		
+		if use_hub_function(node_type, snapshot, config):
+			response = _invoke_function(node_type, mode, snapshot, config, context, sources, schema, record=record)
+		else:
+			response = _invoke_profile(snapshot, config, context, sources, schema)
+
 		is_plain_text = bool(
 			node_type == "action.ai_generate"
 			and (config.get("output_format") == "text" or snapshot.get("output_format") == "text")

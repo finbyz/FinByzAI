@@ -187,8 +187,14 @@ class TestResolveRefusesTampering(SecretMixin, IntegrationTestCase):
 		row = approval(expires_at=None)
 		row.todo = None
 		version = frappe._dict(graph_json='{"nodes": [], "edges": []}')
+		def get_value(doctype, *_args, **_kwargs):
+			if doctype == "Automation Human Approval":
+				return frappe._dict(name="APPROVAL-1", run="RUN-1", token="TOKEN-1")
+			return None  # no waiting action attempt to update
+
 		with (
-			patch("frappe.db.get_value", return_value=frappe._dict(name="APPROVAL-1", run="RUN-1", token="TOKEN-1")),
+			patch("frappe.db.get_value", side_effect=get_value),
+			patch("frappe.db.set_value"),
 			patch("frappe.get_doc") as get_doc,
 			patch.object(approvals, "_can_review", return_value=True),
 			patch("finbyzai.workflow_builder.engine._append_event"),
