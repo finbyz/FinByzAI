@@ -8,6 +8,9 @@ from finbyzai.workflow_builder.registry import doctype_eligibility
 
 class AutomationWorkflow(Document):
 	def validate(self):
+		from finbyzai.workflow_builder.access import validate_delete_access
+
+		validate_delete_access(self)
 		self.folder = ensure_folder_path(self.folder)
 		if self.status not in {"DRAFT", "ACTIVE", "PAUSED", "DISABLED"}:
 			frappe.throw(_("Invalid automation workflow status."))

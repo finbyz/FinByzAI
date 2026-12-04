@@ -12,6 +12,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from . import engine
 from .configuration import automation_enabled, int_setting
+from .commerce import TOPICS as COMMERCE_TOPICS
 from .constants import (
 	AUTOMATION_PREFIX,
 	MAX_RECURSION_DEPTH,
@@ -25,11 +26,13 @@ from .trigger_groups import all_triggers_satisfied
 from .errors import AutomationError, AutomationTransientError
 from .observability import record_enrollment_decision, record_incident
 from .principal import current_automation_context
+from .principal import preview_principal
 from .registry import configured_blocked_doctypes
 from .schema import (
 	ABANDONED_CART_DEFAULT_HOURS,
 	abandoned_cart_event_matches,
 	condition_fields,
+	condition_predicates,
 	evaluate_expression,
 	event_filter_matches,
 	event_trigger_entries,
@@ -108,13 +111,19 @@ def signal_business_event(
 		occurrence = str(idempotency_key or payload_value.get("event_id") or frappe.generate_hash(length=32))[:140]
 		subscriptions = frappe.get_list(
 			"Automation Trigger Subscription",
-			filters={"primary_doctype": record_doctype, "event_type": "EVENT", "active": 1},
+			filters={"primary_doctype": record_doctype, "event_type": ["in", ["EVENT", "ON_UPDATE"]] if topic == "crm.segment.entered" else "EVENT", "active": 1},
 			fields=["workflow", "workflow_version", "config_json"],
 			ignore_permissions=True,
 			limit=0,
 		)
 		for subscription in subscriptions:
 			config = _json_object(subscription.config_json)
+			segment_criteria = config.get("_trigger_type") == "trigger.filter_criteria" and topic == "crm.segment.entered" and any(
+				predicate.get("operator") == "in_segment" and predicate.get("value") == payload_value.get("segment")
+				for predicate in condition_predicates(config.get("condition"))
+			)
+			if subscription.get("event_type") == "ON_UPDATE" and not segment_criteria:
+				continue
 			entries = event_trigger_entries(config, 2 if isinstance(config.get("events"), list) else 1)
 			matched_entry = next(
 				(
@@ -126,7 +135,16 @@ def signal_business_event(
 				),
 				None,
 			)
-			if not matched_entry or not evaluate_expression(config.get("condition"), record):
+			if not (matched_entry or segment_criteria):
+				continue
+			condition = config.get("condition")
+			if any(predicate.get("operator") == "in_segment" for predicate in condition_predicates(condition)):
+				user = frappe.db.get_value("Automation Workflow Version", subscription.workflow_version, "execution_user")
+				with preview_principal(user):
+					condition_matches = evaluate_expression(condition, record)
+			else:
+				condition_matches = evaluate_expression(condition, record)
+			if not condition_matches:
 				continue
 			workflow_state = frappe.db.get_value(
 				"Automation Workflow",
@@ -148,6 +166,7 @@ def signal_business_event(
 				record_name,
 				source=f"EVENT:{topic}"[:140],
 				occurrence_key=f"{topic}:{occurrence}"[:140],
+				**({"event_topic": topic, "event_payload": payload_value} if topic in COMMERCE_TOPICS else {}),
 			)
 			if run_id:
 				enrolled.append({"workflow": subscription.workflow, "run_id": run_id})

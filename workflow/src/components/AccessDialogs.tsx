@@ -23,14 +23,15 @@ function Dialog({ title, subtitle, onClose, children }: { title: string; subtitl
   )
 }
 
-interface AccessRow { user: string; read: number; write: number }
+interface AccessRow { user: string; read: number; write: number; delete?: number }
+type AccessLevel = 'read' | 'edit' | 'delete'
 
 /** WF-10: who may open or edit one workflow, on top of the Automation roles. */
 export function WorkflowAccessDialog({ workflowId, title, onClose }: { workflowId: string; title: string; onClose(): void }) {
   const [owner, setOwner] = useState('')
   const [rows, setRows] = useState<AccessRow[]>([])
   const [user, setUser] = useState('')
-  const [access, setAccess] = useState<'read' | 'edit'>('read')
+  const [access, setAccess] = useState<AccessLevel>('read')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const loadUsers = useCallback((search: string): Promise<ComboboxOption[]> => searchLink('User', search, { filters: { enabled: 1 } }).then((found) => found.map((row) => ({ value: row.value, label: row.label || row.value, description: row.description }))), [])
@@ -38,7 +39,7 @@ export function WorkflowAccessDialog({ workflowId, title, onClose }: { workflowI
   useEffect(() => {
     call<{ owner: string; rows: AccessRow[] }>('get_workflow_access', { workflow_id: workflowId }).then(apply).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load access'))
   }, [workflowId])
-  const change = async (target: string, level: 'none' | 'read' | 'edit') => {
+  const change = async (target: string, level: 'none' | AccessLevel) => {
     setBusy(true)
     setError('')
     try {
@@ -50,13 +51,13 @@ export function WorkflowAccessDialog({ workflowId, title, onClose }: { workflowI
       setBusy(false)
     }
   }
-  return <Dialog title="Share workflow" subtitle={`${title}. Roles decide what a person can do. Sharing gives one more person access to this workflow.`} onClose={onClose}>
+  return <Dialog title="Share workflow" subtitle={`${title}. Choose view, edit, or edit and delete access. Publishing still requires the Publisher role.`} onClose={onClose}>
     <p className="text-muted text-[10px]">Owner: <strong className="text-heading">{owner || '…'}</strong> (always has full access)</p>
     <div className="divide-y divide-[var(--border-color)] rounded-lg border border-[var(--border-color)]">
       {rows.map((row) => <div className="flex items-center justify-between gap-2 px-3 py-2" key={row.user}>
         <span className="text-body truncate text-[11px]">{row.user}</span>
         <span className="flex items-center gap-2">
-          <select className={field} aria-label={`Access for ${row.user}`} value={row.write ? 'edit' : 'read'} disabled={busy} onChange={(event) => void change(row.user, event.target.value as 'read' | 'edit')}><option value="read">Can view</option><option value="edit">Can edit</option></select>
+          <select className={field} aria-label={`Access for ${row.user}`} value={row.delete ? 'delete' : row.write ? 'edit' : 'read'} disabled={busy} onChange={(event) => void change(row.user, event.target.value as AccessLevel)}><option value="read">Can view</option><option value="edit">Can edit</option><option value="delete">Can edit and delete</option></select>
           <button type="button" className="icon-button text-red-500" aria-label={`Remove ${row.user}`} disabled={busy} onClick={() => void change(row.user, 'none')}><Trash2 size={14} /></button>
         </span>
       </div>)}
@@ -64,7 +65,7 @@ export function WorkflowAccessDialog({ workflowId, title, onClose }: { workflowI
     </div>
     <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
       <AsyncCombobox ariaLabel="User to share with" value={user} onChange={setUser} loadOptions={loadUsers} placeholder="Search enabled users…" />
-      <select className={field} aria-label="Access level" value={access} onChange={(event) => setAccess(event.target.value as 'read' | 'edit')}><option value="read">Can view</option><option value="edit">Can edit</option></select>
+      <select className={field} aria-label="Access level" value={access} onChange={(event) => setAccess(event.target.value as AccessLevel)}><option value="read">Can view</option><option value="edit">Can edit</option><option value="delete">Can edit and delete</option></select>
       <button type="button" className={primary} disabled={!user || busy} onClick={() => void change(user, access)}>{busy && <LoaderCircle className="animate-spin" size={13} />}Share</button>
     </div>
     {error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-[10px] text-red-700">{error}</p>}

@@ -33,4 +33,12 @@ describe('DeleteWorkflowDialog', () => {
 			true,
 		)
 	})
+
+	it('uses permanent confirmation for a user granted delete access without a manager role', async () => {
+		window.frappe = { boot: { roles: ['Automation Viewer'], user: 'viewer@example.com' } } as never
+		render(<DeleteWorkflowDialog workflow={{ name: 'AWF-GRANTED', title: 'Granted workflow', status: 'DISABLED', latest_version: 1, permissions: { delete: true } } as never} close={vi.fn()} deleted={vi.fn()} />)
+		fireEvent.change(screen.getByRole('textbox'), { target: { value: 'AWF-GRANTED' } })
+		fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+		await waitFor(() => expect(mocks.call).toHaveBeenCalledWith('delete_workflow', expect.objectContaining({ envelope: expect.objectContaining({ payload: { delete_history: 1 } }) }), true))
+	})
 })

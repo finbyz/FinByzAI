@@ -14,9 +14,20 @@
   "execution_user",
   "creation_key",
   "state_version",
-  "latest_version"
+  "latest_version",
+  "delete_access_json"
  ],
  "fields": [
+  {
+   "fieldname": "delete_access_json",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "Users with delete access",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "default": "[]"
+  },
   {
    "fieldname": "title",
    "fieldtype": "Data",

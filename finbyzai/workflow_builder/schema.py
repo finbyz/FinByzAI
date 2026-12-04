@@ -149,6 +149,8 @@ def _validate_event_filter(
 				path,
 			)
 		)
+	if any(predicate.get("operator") == "in_segment" for predicate in condition_predicates(expression)):
+		issues.append(_issue("INVALID_EVENT_FILTER", "Segment criteria apply to records, not event payloads", path))
 	issues.extend(_validate_event_filter_links(expression, definition, path))
 	return issues
 
@@ -384,11 +386,16 @@ def validate_expression(expression: Any, path: str = "expression", depth: int = 
 		"is_not_set",
 		*TEXT_MATCH_OPERATORS,
 		"between",
+		"in_segment",
 		*RELATIVE_DATE_OPERATORS,
 	}:
 		return [_issue("INVALID_CONDITION_OPERATOR", "Unsupported condition operator", f"{path}.operator")]
 	operator = expression.get("operator")
 	value = expression.get("value")
+	if operator == "in_segment":
+		if expression.get("field") != "name" or expression.get("source") or not isinstance(value, str) or not value.strip():
+			return [_issue("INVALID_SEGMENT_CONDITION", "Choose a segment for this record type", path)]
+		return []
 	if operator in {"is_set", "is_not_set"}:
 		return []
 	if value is None:
@@ -1419,6 +1426,18 @@ def evaluate_expression(expression: Any, record: Any, outputs: dict[str, Any] | 
 		left = record.get(fieldname)
 	operator = expression.get("operator")
 	right = expression.get("value")
+	if operator == "in_segment":
+		from finbyzreach.segment_service import workflow_condition_query
+		from .principal import current_execution_user
+
+		matches = record.get("__automation_segment_matches__")
+		if isinstance(matches, dict) and right in matches:
+			return bool(matches[right])
+		doctype, name = record.get("doctype"), record.get("name")
+		if not doctype or not name:
+			return False
+		query = workflow_condition_query(right, doctype, current_execution_user(required=False) or frappe.session.user)
+		return bool(query.where(frappe.qb.DocType(doctype).name == name).limit(1).run())
 	if operator == "is_set":
 		return _condition_value_is_set(record, fieldname, left)
 	if operator == "is_not_set":
@@ -1494,6 +1513,10 @@ def condition_fields(expression: Any) -> set[str]:
 		current = stack.pop()
 		if not isinstance(current, dict):
 			continue
+		if current.get("kind") == "predicate" and current.get("operator") == "in_segment":
+			# Segment definitions may depend on connected objects or activity. Do not
+			# narrow source updates to the synthetic name field.
+			return set()
 		if current.get("kind") == "predicate" and isinstance(current.get("field"), str) and current.get("field"):
 			fields.add(current["field"])
 		children = current.get("children")

@@ -7,6 +7,7 @@ from frappe import _
 from frappe.utils import cint, now_datetime
 
 from .errors import AutomationPermissionError
+from . import access as workflow_access
 
 
 def _workflow(workflow_id: str, permission: str = "read"):
@@ -146,6 +147,9 @@ def list_workflow_access(workflow_id: str) -> dict:
 		fields=["user", "read", "write", "share"],
 		limit_page_length=200,
 	)
+	delete_users = workflow_access.delete_users(workflow)
+	for row in rows:
+		row["delete"] = int(row.user in delete_users)
 	return {"owner": workflow.owner, "rows": rows}
 
 
@@ -158,10 +162,12 @@ def set_workflow_access(workflow_id: str, user: str, access: str) -> dict:
 	import frappe.share
 
 	workflow = _workflow(workflow_id, "write")
+	if not workflow_access.can_manage(workflow):
+		raise AutomationPermissionError(_("Only the workflow owner or an Automation Manager can change access."))
 	user = str(user or "").strip()
 	access = str(access or "").strip().lower()
-	if access not in {"none", "read", "edit"}:
-		frappe.throw(_("Access must be none, read or edit."))
+	if access not in {"none", "read", "edit", "delete"}:
+		frappe.throw(_("Access must be none, read, edit or delete."))
 	if not frappe.db.exists("User", {"name": user, "enabled": 1}):
 		frappe.throw(_("User {0} is not available.").format(user))
 	if user == workflow.owner:
@@ -174,8 +180,14 @@ def set_workflow_access(workflow_id: str, user: str, access: str) -> dict:
 			workflow.name,
 			user,
 			read=1,
-			write=1 if access == "edit" else 0,
+			write=1 if access in {"edit", "delete"} else 0,
 			share=0,
 			flags={"ignore_permissions": True},
 		)
+	users = workflow_access.delete_users(workflow)
+	users.discard(user)
+	if access == "delete":
+		users.add(user)
+	workflow.delete_access_json = json.dumps(sorted(users))
+	workflow.save()
 	return list_workflow_access(workflow.name)
