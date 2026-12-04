@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from finbyzai.workflow_builder import approvals as approvals_module
 from finbyzai.workflow_builder.approvals import create_approval, expire_due_approvals, resolve_approval
 from finbyzai.workflow_builder.engine import _finish_or_continue, simulate_graph
 from finbyzai.workflow_builder.principal import execution_principal
@@ -123,8 +124,11 @@ class TestHumanApproval(IntegrationTestCase):
 			name="APPROVAL-1", run="RUN-1", token="TOKEN-1", workflow="WF-1", node_id="review",
 			reviewer=user, status="PENDING", allow_edit=1, draft_text="Draft", final_text=None,
 			decision_comment=None, reviewed_by=None, reviewed_at=None, expires_at=None, todo="TODO-1",
-			save=Mock(),
+			approval_key="key-1", record_doctype="Lead", record_name="LEAD-1", evidence_json="{}",
+			save=Mock(), db_set=Mock(),
 		)
+		with patch("finbyzai.workflow_builder.approvals.get_encryption_key", return_value="test-secret"):
+			approval.content_hmac = approvals_module._sign(approvals_module._request_payload(approval))
 		run = SimpleNamespace(name="RUN-1", status="WAITING", workflow_version="WV-1")
 		token = SimpleNamespace(name="TOKEN-1", status="WAITING", node_id="review")
 		version = SimpleNamespace(graph_json=json.dumps(approval_graph()))
@@ -143,6 +147,9 @@ class TestHumanApproval(IntegrationTestCase):
 
 		with (
 			patch("finbyzai.workflow_builder.approvals.now_datetime", return_value=datetime(2026, 8, 25, 12, 0, 0)),
+			patch("finbyzai.workflow_builder.approvals.get_encryption_key", return_value="test-secret"),
+			patch("finbyzai.workflow_builder.approvals._enabled_system_user", return_value=True),
+			patch.object(frappe, "has_permission", return_value=True),
 			patch.object(frappe, "get_doc", side_effect=get_doc),
 			patch.object(frappe.db, "get_value", side_effect=get_value),
 			patch.object(frappe.db, "set_value"),

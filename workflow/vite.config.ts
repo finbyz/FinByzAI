@@ -16,6 +16,10 @@ function syncFrappeRouteEntry() {
 
 			copyFileSync(builtEntry, temporaryEntry)
 			renameSync(temporaryEntry, routeEntry)
+			// Studio is served at /ai, the old /workflow address redirects inside the app
+			const studioEntry = path.resolve(import.meta.dirname, '../finbyzai/www/ai.html')
+			copyFileSync(builtEntry, `${studioEntry}.tmp`)
+			renameSync(`${studioEntry}.tmp`, studioEntry)
 		},
 	}
 }

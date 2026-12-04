@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "scope",
+  "target",
+  "period",
+  "column_break_1",
+  "limit_cost",
+  "limit_tokens",
+  "warn_at_percent",
+  "action",
+  "notify_user",
+  "last_warned_on",
+  "last_stopped_on"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "default": "Site",
+   "fieldname": "scope",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Scope",
+   "options": "Site\nEngine\nAgent\nUser",
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:doc.scope!='Site'",
+   "description": "Engine: app name; Agent: Flow Agent name; User: user ID",
+   "fieldname": "target",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Target",
+   "mandatory_depends_on": "eval:doc.scope!='Site'"
+  },
+  {
+   "default": "Month",
+   "fieldname": "period",
+   "fieldtype": "Select",
+   "label": "Period",
+   "options": "Month"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   "fieldname": "limit_cost",
+   "fieldtype": "Float",
+   "label": "Cost Limit (USD)",
+   "precision": 4
+  },
+  {
+   "fieldname": "limit_tokens",
+   "fieldtype": "Int",
+   "label": "Token Limit"
+  },
+  {
+   "default": "80",
+   "fieldname": "warn_at_percent",
+   "fieldtype": "Percent",
+   "label": "Warn At %"
+  },
+  {
+   "default": "Stop",
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Action at Limit",
+   "options": "Stop\nWarn"
+  },
+  {
+   "fieldname": "notify_user",
+   "fieldtype": "Link",
+   "label": "Notify User",
+   "options": "User"
+  },
+  {
+   "fieldname": "last_warned_on",
+   "fieldtype": "Date",
+   "label": "Last Warned On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_stopped_on",
+   "fieldtype": "Date",
+   "label": "Last Stopped On",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "AI Budget",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

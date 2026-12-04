@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hmac
 import json
 from typing import Any
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, cint, now_datetime
+from frappe.utils import add_to_date, cint, get_datetime, now_datetime
+from frappe.utils.password import get_encryption_key
 
 from .constants import AUTOMATION_ROLES, RUN_TERMINAL_STATUSES
 from .errors import AutomationConflictError, AutomationError, AutomationPermissionError
@@ -23,6 +25,67 @@ def _approval_key(run_name: str, node_id: str, occurrence: int) -> str:
 def _enabled_system_user(user: str) -> bool:
 	row = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
 	return bool(row and cint(row.enabled) and row.user_type == "System User")
+
+
+def _sign(payload: dict) -> str:
+	"""HMAC with the site secret, so a database edit cannot also forge the signature."""
+	return hmac.new(get_encryption_key().encode(), canonical_json(payload).encode(), "sha256").hexdigest()
+
+
+def _second(value) -> str | None:
+	return get_datetime(value).replace(microsecond=0).isoformat() if value else None
+
+
+def _request_payload(approval) -> dict:
+	"""Everything the reviewer is asked to approve. Changing any of it after creation is tampering."""
+	return {
+		"approval_key": approval.approval_key,
+		"run": approval.run,
+		"node_id": approval.node_id,
+		"record": [approval.record_doctype, approval.record_name],
+		"reviewer": approval.reviewer,
+		"allow_edit": cint(approval.allow_edit),
+		"draft_text": approval.draft_text,
+		"evidence": approval.evidence_json,
+		"expires_at": _second(approval.expires_at),
+	}
+
+
+def _result_payload(approval) -> dict:
+	return {
+		"approval_key": approval.approval_key,
+		"status": approval.status,
+		"final_text": approval.final_text or "",
+		"reviewed_by": approval.reviewed_by or "",
+	}
+
+
+def _matches(expected: str | None, payload: dict) -> bool:
+	return bool(expected) and hmac.compare_digest(str(expected), _sign(payload))
+
+
+def assert_request_untampered(approval) -> None:
+	if not _matches(getattr(approval, "content_hmac", None), _request_payload(approval)):
+		raise AutomationError(
+			_("This approval cannot be approved: its request was changed after it was created, or it has no signature. It can only be rejected.")
+		)
+
+
+def assert_result_untampered(approval) -> None:
+	if not _matches(getattr(approval, "result_hmac", None), _result_payload(approval)):
+		raise AutomationError(_("This approval's recorded decision was changed after it was made, so it will not be used."))
+
+
+def assert_reviewer_still_allowed(approval, user: str) -> None:
+	"""Rights are checked again at approval time, not only when the request was made."""
+	if not _enabled_system_user(user):
+		raise AutomationPermissionError(_("The reviewer must still be an enabled System User."))
+	if not frappe.has_permission(approval.record_doctype, "read", doc=approval.record_name, user=user):
+		raise AutomationPermissionError(_("The reviewer no longer has read access to the record under review."))
+
+
+OUTCOME_APPROVED = "approved_done_do_not_repeat"
+OUTCOME_REJECTED = "rejected_do_not_retry"
 
 
 def _compact_evidence(value: Any) -> str:
@@ -69,6 +132,8 @@ def create_approval(run, token, node: dict, *, record, outputs: dict[str, Any]) 
 		output = approval_output(existing)
 		if existing.status == "PENDING":
 			return {"status": "WAIT_APPROVAL", "output": output}
+		if existing.status in {"APPROVED", "EDITED"}:
+			assert_result_untampered(existing)
 		return {
 			"status": "COMPLETE",
 			"handle": "approved" if existing.status in {"APPROVED", "EDITED"} else "rejected",
@@ -112,6 +177,7 @@ def create_approval(run, token, node: dict, *, record, outputs: dict[str, Any]) 
 		}
 	).insert(ignore_permissions=True)
 	approval.db_set("todo", todo.name, update_modified=False)
+	approval.db_set("content_hmac", _sign(_request_payload(approval)), update_modified=False)
 	frappe.publish_realtime(
 		"automation_approval_updated",
 		{"approval_id": approval.name, "workflow_id": run.workflow, "status": "PENDING"},
@@ -131,7 +197,17 @@ def approval_output(approval) -> dict:
 		"decision_comment": approval.decision_comment or None,
 		"reviewed_by": approval.reviewed_by or None,
 		"reviewed_at": str(approval.reviewed_at) if approval.reviewed_at else None,
+		"outcome": _outcome(approval.status),
 	}
+
+
+def _outcome(status: str | None) -> str | None:
+	"""A plain statement later steps and retries can read: never redo an approved send, never retry a rejection."""
+	if status in {"APPROVED", "EDITED"}:
+		return OUTCOME_APPROVED
+	if status in TERMINAL_APPROVAL_STATUSES:
+		return OUTCOME_REJECTED
+	return None
 
 
 def _can_review(approval, user: str) -> bool:
@@ -241,6 +317,9 @@ def _resolve_approval(
 		raise AutomationError(_("Approved text cannot exceed 20,000 characters."))
 	if status == "EDITED" and resolved_text == str(approval.draft_text or ""):
 		status = "APPROVED"
+	if status in {"APPROVED", "EDITED"}:
+		assert_request_untampered(approval)
+		assert_reviewer_still_allowed(approval, reviewer_user)
 	now = now_datetime()
 	approval.status = status
 	approval.final_text = resolved_text if status in {"APPROVED", "EDITED"} else None
@@ -248,6 +327,7 @@ def _resolve_approval(
 	approval.reviewed_at = now
 	approval.reviewed_by = None if automatic_expiry else reviewer_user
 	approval.save(ignore_permissions=True)
+	approval.db_set("result_hmac", _sign(_result_payload(approval)), update_modified=False)
 	if approval.todo:
 		frappe.db.set_value("ToDo", approval.todo, {"status": "Closed", "date": now.date()}, update_modified=False)
 
@@ -273,6 +353,7 @@ def _resolve_approval(
 		payload={
 			"approval_id": approval.name,
 			"status": status,
+			"outcome": _outcome(status),
 			"resolved_by": "SYSTEM_EXPIRY" if automatic_expiry else reviewer_user,
 		},
 	)

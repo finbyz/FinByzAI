@@ -1,3 +1,4 @@
+import { aiChoicePaths } from '../lib/workflowGraphCommands'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -988,7 +989,7 @@ function CriteriaBranchesEditor({ config, fields, primaryDoctype, outputNodes, o
 	</InspectorSection>
 }
 
-function JsonPayloadEditor({ value, onChange }: { value: unknown; onChange(value: unknown): void }) {
+function JsonPayloadEditor({ value, onChange, label = "JSON payload" }: { value: unknown; onChange(value: unknown): void; label?: string }) {
   const serialize = (candidate: unknown) => typeof candidate === 'string' ? candidate : JSON.stringify(candidate || {}, null, 2)
   const [textValue, setTextValue] = useState(() => serialize(value))
   const [error, setError] = useState('')
@@ -1004,10 +1005,12 @@ function JsonPayloadEditor({ value, onChange }: { value: unknown; onChange(value
 
   return (
     <div>
-      <label className={labelClass}>JSON payload</label>
+      <label className={labelClass}>{label}</label>
+
       <textarea
         className={`${inputClass} min-h-32 font-mono ${error ? '!border-red-400' : ''}`}
         value={textValue}
+        aria-label={label}
         onChange={(event) => updateValue(event.target.value)}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? 'webhook-payload-error' : undefined}
@@ -1261,6 +1264,43 @@ export function Inspector({ width, minWidth, maxWidth, expanded, onWidthChange, 
       )}
     </div>
   )
+  const hubLink = (key: string, label: string, doctype: string, filters?: Record<string, string>) => (
+    <div data-config-path={key}>
+      <label className={labelClass}>{label}</label>
+      <AsyncCombobox ariaLabel={label} value={String(config[key] || '')}
+        onChange={(value) => update({ ...config, [key]: value }, key)}
+        loadOptions={doctype === 'User' ? loadUsers : (search) => searchLink(doctype, search, { filters: { enabled: 1, ...filters } }).then((rows) => rows.map((row) => ({ ...row, label: row.label || row.value })))}
+        placeholder={`Search ${doctype}…`} />
+    </div>
+  )
+  const hubPrompt = (key: string, label: string) => (
+    <div data-config-path={key}>
+      <label className={labelClass}>{label}
+        <textarea className={inputClass} rows={4} value={String(config[key] || '')}
+          placeholder={'Use {{ doc.fieldname }} for values from the enrolled record.'}
+          onChange={(event) => update({ ...config, [key]: event.target.value }, key)} />
+      </label>
+    </div>
+  )
+  const hubNumber = (key: string, label: string, initial: number, min: number, max: number, step: number) => (
+    <div data-config-path={key}>
+      <label className={labelClass}>{label}
+        <input className={inputClass} type="number" min={min} max={max} step={step}
+          value={Number(config[key] ?? initial)} onChange={(event) => update({ ...config, [key]: Number(event.target.value) }, key)} />
+      </label>
+    </div>
+  )
+  const hubConfidence = <>
+    {hubNumber('confidence_threshold', 'Minimum confidence', 0.7, 0, 1, 0.01)}
+    <label className={labelClass}>On failure
+      <select className={inputClass} value={String(config.failure_mode || 'branch')}
+        onChange={(event) => update({ ...config, failure_mode: event.target.value }, 'failure_mode')}>
+        <option value="branch">Follow the Failed path</option>
+        <option value="fail_workflow">Fail the workflow</option>
+      </select>
+    </label>
+  </>
+  const choicePaths = aiChoicePaths(config)
   const bindingValue = (key: string): WorkflowValueSpec => {
     const value = config[key]
     if (value && typeof value === 'object' && !Array.isArray(value) && ['literal', 'record_field', 'node_output'].includes(String((value as { kind?: unknown }).kind))) return value as WorkflowValueSpec
@@ -1316,6 +1356,38 @@ export function Inspector({ width, minWidth, maxWidth, expanded, onWidthChange, 
 		{node.type === 'action.go_to' && <InspectorSection title="Go to an existing step" description="Continue at one existing step so paths can converge without duplicating actions."><div><label className={labelClass}>Destination step</label><select className={inputClass} value={String(config.target_node_id || '')} onChange={(event) => update({ ...config, target_node_id: event.target.value }, 'target_node_id')}><option value="">Choose a step…</option>{graph?.nodes.filter((candidate) => candidate.id !== node.id && candidate.id !== graph.start_node_id).map((candidate) => <option value={candidate.id} key={candidate.id}>{nodeLabels[candidate.type]} · {candidate.id.slice(0, 8)}</option>)}</select></div><Hint>The server treats this as a real graph link, rejects loops, and does not allow a second outgoing edge from this step.</Hint></InspectorSection>}
 		{node.type === 'action.notify_user' && <InspectorSection title="Internal notification" description="Tell your team about this record in the app, by e-mail or by SMS. E-mail and SMS go to the address and mobile number on each user's account."><div><label className={labelClass}>Audience</label><select className={inputClass} value={String(config.audience || 'specific')} onChange={(event) => update({ ...config, audience: event.target.value }, 'audience')}><option value="specific">Specific user</option><option value="assigned">Users assigned to this record</option><option value="all">All enabled system users</option></select></div>{String(config.audience || 'specific') === 'specific' && <div><label className={labelClass}>Recipient user</label><AsyncCombobox ariaLabel="Recipient user" value={String(config.for_user || '')} onChange={(value) => update({ ...config, for_user: value }, 'for_user')} loadOptions={loadUsers} placeholder="Search enabled users…" /></div>}<div><label className={labelClass}>How to notify</label><select className={inputClass} value={String(config.channels || 'in_app')} onChange={(event) => update({ ...config, channels: event.target.value }, 'channels')}><option value="in_app">In-app notification</option><option value="email">E-mail with a link to the record</option><option value="in_app,email">In-app and e-mail</option><option value="sms">SMS (needs SMS settings and the user's mobile number)</option><option value="in_app,email,sms">In-app, e-mail and SMS</option></select></div>{text('subject', 'Subject', false, 'What happened?')}{text('message', 'Message', true, 'Add useful context for the recipient…')}<Hint>Use {'{{ doc.fieldname }}'} to add a value from the record, for example {'{{ doc.lead_name }}'}. E-mail and SMS include a link to the record.</Hint>{config.audience === 'all' && <Hint>Safety limit: at most 500 enabled System Users receive one notification each.</Hint>}</InspectorSection>}
 		{(node.type === 'action.ai_generate' || node.type === 'action.ai_support_agent') && graph && <AiActionEditor node={node} config={config} workflowId={workflowId} primaryDoctype={primaryDoctype || ''} graph={graph} readFields={scalarReadFields} stepOutputs={outputNodes.map((step) => ({ id: step.id, type: step.type, label: nodeTypes.find((item) => item.type === step.type)?.label, paths: outputPaths[step.type] || [] }))} update={update} />}
+		{node.type === 'action.flow_agent' && <InspectorSection title="Run Flow agent" description="Render a prompt from the enrolled record and run the agent as a named service user.">
+			{hubLink('agent', 'Flow Agent', 'Flow Agent')}
+			{hubLink('run_as', 'Run as user', 'User')}
+			{hubPrompt('prompt', 'Prompt')}
+			{hubNumber('timeout_seconds', 'Timeout in seconds', 600, 10, 3600, 1)}
+			<div data-config-path="output_schema"><JsonPayloadEditor key={node.id + ':schema'} label="Output JSON schema" value={config.output_schema} onChange={(output_schema) => update({ ...config, output_schema }, 'output_schema')} /></div>
+		</InspectorSection>}
+		{node.type === 'action.ai_function' && <InspectorSection title="AI Function" description="Run a published AI Function with the inputs it expects.">
+			{hubLink('function', 'AI Function', 'AI Function')}
+			<div data-config-path="inputs"><JsonPayloadEditor key={node.id + ':inputs'} label="Input templates (JSON object)" value={config.inputs} onChange={(inputs) => update({ ...config, inputs }, 'inputs')} /></div>
+			{hubConfidence}
+		</InspectorSection>}
+		{node.type === 'action.ai_choice' && <InspectorSection title="AI choice" description="Define named paths and give the classifier the text it should evaluate.">
+			{hubLink('function', 'Classification function', 'AI Function', { kind: 'Classify' })}
+			{hubPrompt('input', 'Text to classify')}
+			{hubConfidence}
+			{hubLink('reviewer', 'Reviewer (optional)', 'User')}
+			<div data-config-path="paths" className="space-y-2">
+				<p className={labelClass}>Named paths</p>
+				{choicePaths.map((path, index) => <div key={path.handle} className="grid gap-1.5">
+					<label className={labelClass}>Path {index + 1} name
+						<input className={inputClass} value={path.label || ''} onChange={(event) => update({ ...config, paths: choicePaths.map((item) => item.handle === path.handle ? { ...item, label: event.target.value } : item) }, 'paths')} />
+					</label>
+					<label className={labelClass}>When to choose this path
+						<input className={inputClass} value={path.description || ''} onChange={(event) => update({ ...config, paths: choicePaths.map((item) => item.handle === path.handle ? { ...item, description: event.target.value } : item) }, 'paths')} />
+					</label>
+					<button type="button" className="secondary-button" disabled={Boolean(graph?.edges.some((edge) => edge.source === node.id && edge.source_handle === path.handle))}
+						onClick={() => update({ ...config, paths: choicePaths.filter((item) => item.handle !== path.handle) }, 'paths')}>Remove path {index + 1}</button>
+				</div>)}
+				<button type="button" className="secondary-button" onClick={() => update({ ...config, paths: [...choicePaths, { handle: 'path-' + crypto.randomUUID().slice(0, 8), label: 'Path ' + (choicePaths.length + 1), description: '' }] }, 'paths')}>Add named path</button>
+			</div>
+		</InspectorSection>}
 		{node.type === 'action.human_approval' && <InspectorSection title="Human approval" description="Pause this run until an assigned teammate reviews the prepared draft. Approved text becomes available to later actions; this step never sends it by itself."><div data-config-path="reviewer"><label className={labelClass}>Reviewer</label><AsyncCombobox ariaLabel="Approval reviewer" value={String(config.reviewer || '')} onChange={(reviewer) => update({ ...config, reviewer }, 'reviewer')} loadOptions={loadUsers} placeholder="Search enabled System Users…" /></div>{text('title', 'Review title', false, 'Review workflow draft')}{text('instructions', 'Instructions for reviewer', true, 'What should the reviewer check?')}{bindingEditor('draft_text', 'Draft to review')}{bindingEditor('evidence', 'Evidence for reviewer (optional)')}{bindingEditor('ai_attempt', 'AI attempt ID (optional)')}<div className="grid grid-cols-2 items-end gap-2"><div><label className={labelClass}>Expires after days</label><input className={inputClass} type="number" min="1" max="30" value={Number(config.expires_days || 7)} onChange={(event) => update({ ...config, expires_days: Number(event.target.value) }, 'expires_days')} /></div><label className="text-body flex items-center gap-2 pb-2 text-[11px]"><input type="checkbox" checked={Boolean(config.allow_edit ?? true)} onChange={(event) => update({ ...config, allow_edit: event.target.checked ? 1 : 0 }, 'allow_edit')} />Reviewer may edit</label></div><Hint>Connect both Approved and Rejected paths before publishing. Use final_text from the Approved path in a later Send email or Update record action.</Hint></InspectorSection>}
         {node.type === 'action.send_email' && <SendEmailEditor config={config} workflowId={workflowId} primaryDoctype={primaryDoctype || ''} update={update} recipientEditor={bindingEditor('recipient', 'Recipient email')} subjectOverrideEditor={bindingEditor('subject_override', 'Subject override (optional)')} subjectEditor={bindingEditor('subject', 'Subject')} messageEditor={bindingEditor('message', 'Message', true)} />}
         {node.type === 'action.send_sms' && <InspectorSection title="Consent-aware SMS" description="Submit synchronously through Frappe SMS Settings and report the gateway response.">{bindingEditor('recipient', 'Recipient mobile')}{bindingEditor('message', 'Message')}{text('purpose', 'Consent purpose', false, 'workflow')}<label className="text-body flex items-center gap-2 text-[11px]"><input type="checkbox" checked={Boolean(config.require_consent ?? true)} onChange={(event) => update({ ...config, require_consent: event.target.checked ? 1 : 0 }, 'require_consent')} />Require a current consent grant <HelpTooltip label="Consent requirement" content="When enabled, the recipient needs a current GRANTED SMS consent record for the same purpose. A missing, expired, denied, or revoked grant blocks submission." /></label><Hint>Native Frappe SMS Settings remain authoritative.</Hint></InspectorSection>}

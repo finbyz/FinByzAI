@@ -21,11 +21,23 @@ def _clean_api_key(value):
 	return value
 
 
+def model_credentials(llm_name, llm_provider):
+	"""(api_key, api_base) for LLM `llm_name`. Since TASK41805 Flow holds them: the
+	enabled Flow Model of the same name. Models Flow does not have, such as image
+	models, still use the old LLM Provider."""
+	from finbyzai.hub import flow_bridge
+
+	if frappe.db.get_value("Flow Model", llm_name, "enabled"):
+		kwargs = flow_bridge.litellm_kwargs(llm_name)
+		return _clean_api_key(kwargs.get("api_key")), kwargs.get("api_base")
+	provider = frappe.get_doc("LLM Provider", llm_provider)
+	return _clean_api_key(provider.get_password("api_key", raise_exception=False)), provider.api_base or None
+
+
 class LLM(Document):
 	@property
 	def llm(self):
-		provider = frappe.get_doc("LLM Provider", self.provider)
-		api_key = _clean_api_key(provider.get_password("api_key"))
+		api_key, api_base = model_credentials(self.name, self.provider)
 		if self.supports_image_generation:
 			if self.provider == "Google":
 				os.environ['GEMINI_API_KEY'] = api_key or ""
@@ -37,17 +49,16 @@ class LLM(Document):
 		return ProviderChatLiteLLM(
 			api_key = api_key,
 			model = self.name,
-			api_base = provider.api_base or None,
+			api_base = api_base,
 		)
 
 
 	def get_embeding_function(self):
-		provider = frappe.get_doc("LLM Provider", self.provider)
-		api_key = _clean_api_key(provider.get_password("api_key"))
+		api_key, api_base = model_credentials(self.name, self.provider)
 		return embedding(
 			model=self.name,
 			api_key = api_key,
-			api_base = provider.api_base or None,
+			api_base = api_base,
 		)
 
 class ImageLiteLLM:

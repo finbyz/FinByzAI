@@ -8,4 +8,7 @@ node_modules/
 finbyzai/public/node_modules
 finbyzai/public/workflow
 finbyzai/www/workflow.html
+finbyzai/www/ai.html
 finbyzai/public/dist/
+workflow/test-results
+workflow/playwright-report

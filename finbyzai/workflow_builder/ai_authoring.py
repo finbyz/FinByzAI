@@ -151,6 +151,9 @@ def authoring_status(primary_doctype: str | None = None, execution_user: str | N
 		reason = _("Choose an AI Workflow Generator Agent in Automation Settings.")
 	elif not frappe.db.exists("AI Agent", agent_name):
 		reason = _("The configured AI Workflow Generator Agent no longer exists.")
+	elif function := frappe.db.get_value("AI Agent", agent_name, "ai_function"):
+		if not cint(frappe.db.get_value("AI Function", function, "enabled")):
+			reason = _("The authoring AI Function {0} is disabled.").format(function)
 	else:
 		agent = frappe.db.get_value("AI Agent", agent_name, ["agent_type", "llm"], as_dict=True)
 		if not agent or agent.agent_type in {"Image Generation Agent", "Gemini Cache Agent"} or not agent.llm:
@@ -207,6 +210,8 @@ def _authoring_agent(mode: str = "generate"):
 	if not agent_name or not frappe.db.exists("AI Agent", agent_name):
 		raise AutomationError(_("The configured AI workflow authoring agent no longer exists."))
 	agent = frappe.get_doc("AI Agent", agent_name)
+	if agent.get("ai_function"):
+		return agent, _function_model(agent.ai_function)
 	if agent.agent_type in {"Image Generation Agent", "Gemini Cache Agent"} or not agent.llm:
 		raise AutomationError(_("The authoring agent must use an enabled text-generation LLM."))
 	model = frappe.get_doc("LLM", agent.llm)
@@ -1199,7 +1204,33 @@ def _fill_missing_placeholders(agent, context_vars: dict) -> dict:
 	return filled
 
 
+def _function_model(function: str) -> frappe._dict:
+	"""The model of an agent that runs as a hub AI Function, in the shape the audit and result use."""
+	model = frappe.db.get_value("AI Function", function, "model")
+	return frappe._dict(name=model, provider=frappe.db.get_value("Flow Model", model, "provider") if model else None)
+
+
+def _invoke_authoring_function(function: str, prompt: str, context_vars: dict, callbacks: list):
+	"""Run the agent's hub AI Function. It takes no LangChain callbacks, so the token usage is
+	read from its AI Call (the last model call, which is the repaired one when it repaired)."""
+	from finbyzai.hub.functions import run_function
+
+	result = run_function(function, {**context_vars, "query": prompt})
+	usage = (
+		frappe.db.get_value("AI Call", result["ai_call"], ["input_tokens", "output_tokens", "total_tokens"], as_dict=True)
+		if result.get("ai_call")
+		else None
+	)
+	for callback in callbacks:
+		if usage and isinstance(callback, _UsageCallback):
+			for key in callback.usage:
+				callback.usage[key] += cint(usage.get(key))
+	return result["output"]
+
+
 def _invoke_authoring_agent(agent, prompt: str, context_vars: dict, callbacks: list):
+	if function := getattr(agent, "ai_function", None):
+		return _invoke_authoring_function(function, prompt, context_vars, callbacks)
 	try:
 		return agent.agent_service.invoke(query=prompt, callbacks=callbacks, **context_vars)
 	except Exception as exc:

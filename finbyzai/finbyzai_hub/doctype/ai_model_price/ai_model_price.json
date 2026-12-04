@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "model",
+  "valid_from",
+  "column_break_1",
+  "input_per_million",
+  "output_per_million",
+  "cache_read_per_million",
+  "cache_write_per_million"
+ ],
+ "fields": [
+  {
+   "fieldname": "model",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Model",
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Valid From",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   "fieldname": "input_per_million",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Input per Million Tokens (USD)",
+   "precision": 6
+  },
+  {
+   "fieldname": "output_per_million",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Output per Million Tokens (USD)",
+   "precision": 6
+  },
+  {
+   "fieldname": "cache_read_per_million",
+   "fieldtype": "Float",
+   "label": "Cache Read per Million Tokens (USD)",
+   "precision": 6
+  },
+  {
+   "fieldname": "cache_write_per_million",
+   "fieldtype": "Float",
+   "label": "Cache Write per Million Tokens (USD)",
+   "precision": 6
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "AI Model Price",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "model",
+ "track_changes": 0
+}

@@ -1,10 +1,12 @@
 """Seed definitions for the workflow-authoring AI Agents.
 
 These are *seeds*. Once created, the prompt wording and the structured-output
-schema live entirely on the ``AI Agent`` record and are edited there - nothing
-in ``ai_authoring.py`` hardcodes a prompt. ``ensure_workflow_ai_agents`` only
-creates the records when they are missing and wires ``Automation Settings`` to
-point at them.
+schema live on the ``AI Agent`` record - nothing in ``ai_authoring.py`` hardcodes
+a prompt. ``ensure_workflow_ai_agents`` creates the records when they are missing,
+wires ``Automation Settings`` to point at them, and then converts each agent into a
+hub AI Function from the site's own record (TASK41809), so local edits are kept.
+From then on the prompt is edited as the AI Prompt of the same name. An agent whose
+LLM has no Flow Model is left on the old path.
 """
 
 from __future__ import annotations
@@ -606,6 +608,7 @@ def ensure_workflow_ai_agents() -> None:
 		_refresh_seed_if_stale(seed)
 
 	ensure_authoring_llm_is_set()
+	run_authoring_agents_as_functions()
 
 	if not frappe.db.exists("DocType", "Automation Settings"):
 		return
@@ -618,3 +621,30 @@ def ensure_workflow_ai_agents() -> None:
 			"Automation Settings", fieldname
 		):
 			frappe.db.set_single_value("Automation Settings", fieldname, agent_name, update_modified=False)
+
+
+AUTHORING_TIMEOUT = 180  # seconds; a whole graph is a long reply
+
+
+def run_authoring_agents_as_functions() -> None:
+	"""Link each authoring agent to a hub AI Function made from its own record, once.
+
+	The function gets the budgets, kill switch and AI Call ledger of the hub. An agent the
+	converter refuses (no Flow Model for its LLM, for example) keeps running as before.
+	"""
+	if not frappe.db.exists("DocType", "AI Function"):
+		return
+	from finbyzai.hub import agent_conversion
+
+	for seed in WORKFLOW_AI_AGENTS:
+		name = seed["name"]
+		if not frappe.db.exists("AI Agent", name) or frappe.db.get_value("AI Agent", name, "ai_function"):
+			continue
+		frappe.db.savepoint("authoring_function")
+		try:
+			function = agent_conversion.convert_agent(name, engine="finbyzai", link=True)
+		except Exception as exc:
+			frappe.db.rollback(save_point="authoring_function")
+			frappe.logger("finbyzai.hub").info(f"{name} stays an AI Agent: {exc}")
+			continue
+		frappe.db.set_value("AI Function", function, "timeout", AUTHORING_TIMEOUT)

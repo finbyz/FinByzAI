@@ -1,0 +1,212 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:function_name",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "function_name",
+  "enabled",
+  "kind",
+  "engine",
+  "prompt",
+  "column_break_1",
+  "model",
+  "fallback_model",
+  "image_llm",
+  "is_system_generated",
+  "description",
+  "section_output",
+  "output_schema",
+  "allowed_labels",
+  "confidence_threshold",
+  "column_break_2",
+  "temperature",
+  "max_tokens",
+  "timeout",
+  "prepare_inputs",
+  "knowledge_bases"
+ ],
+ "fields": [
+  {
+   "fieldname": "function_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Function Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "default": "Text",
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Kind",
+   "options": "Text\nJSON\nClassify\nExtract\nScore\nImage\nEmbedding",
+   "reqd": 1
+  },
+  {
+   "fieldname": "engine",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Engine"
+  },
+  {
+   "fieldname": "prompt",
+   "fieldtype": "Link",
+   "label": "Prompt",
+   "mandatory_depends_on": "eval:doc.kind!='Embedding'",
+   "options": "AI Prompt"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   "fieldname": "model",
+   "fieldtype": "Link",
+   "label": "Model",
+   "options": "Flow Model",
+   "mandatory_depends_on": "eval:doc.kind!='Image' || !doc.image_llm",
+   "description": "A Flow Model. Image functions may use Image Model instead."
+  },
+  {
+   "fieldname": "fallback_model",
+   "fieldtype": "Link",
+   "label": "Fallback Model",
+   "options": "Flow Model"
+  },
+  {
+   "fieldname": "image_llm",
+   "fieldtype": "Link",
+   "label": "Image Model",
+   "options": "LLM",
+   "depends_on": "eval:doc.kind=='Image'",
+   "description": "An image-generation LLM. Flow Models are chat models, so image models stay LLM records."
+  },
+  {
+   "fieldname": "is_system_generated",
+   "fieldtype": "Check",
+   "label": "Shipped by an App",
+   "read_only": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "section_output",
+   "fieldtype": "Section Break",
+   "label": "Output"
+  },
+  {
+   "'Extract'": 1,
+   "'Score'].includes(doc.kind)": 1,
+   "depends_on": "eval:['JSON'",
+   "fieldname": "output_schema",
+   "fieldtype": "Code",
+   "label": "Output JSON Schema",
+   "options": "JSON"
+  },
+  {
+   "depends_on": "eval:doc.kind=='Classify'",
+   "description": "One label per line",
+   "fieldname": "allowed_labels",
+   "fieldtype": "Small Text",
+   "label": "Allowed Labels"
+  },
+  {
+   "'Extract'": 1,
+   "'JSON'].includes(doc.kind)": 1,
+   "'Score'": 1,
+   "default": "0.7",
+   "depends_on": "eval:['Classify'",
+   "fieldname": "confidence_threshold",
+   "fieldtype": "Float",
+   "label": "Confidence Threshold"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break",
+   "label": "Column Break 2"
+  },
+  {
+   "fieldname": "temperature",
+   "fieldtype": "Float",
+   "label": "Temperature"
+  },
+  {
+   "fieldname": "max_tokens",
+   "fieldtype": "Int",
+   "label": "Max Tokens"
+  },
+  {
+   "default": "60",
+   "fieldname": "timeout",
+   "fieldtype": "Int",
+   "label": "Timeout (seconds)"
+  },
+  {
+   "description": "Code path that adds inputs before the prompt renders (app functions only)",
+   "fieldname": "prepare_inputs",
+   "fieldtype": "Data",
+   "label": "Prepare Inputs",
+   "read_only": 1
+  },
+  {
+   "description": "Optional. The top passages are added to the prompt.",
+   "fieldname": "knowledge_bases",
+   "fieldtype": "Table MultiSelect",
+   "label": "Knowledge Bases",
+   "options": "AI Function Knowledge Base"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "AI Function",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "FinByzAI User"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

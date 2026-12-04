@@ -843,3 +843,29 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		self.assertIsNone(ledger.result_json)
 		self.assertIsNone(ledger.completed_at)
 		ledger.save.assert_called_once_with(ignore_permissions=True)
+
+
+class TestSmsDeliverySafety(IntegrationTestCase):
+	def test_sms_ambiguous_outcomes_are_quarantined(self):
+		settings = SimpleNamespace(
+			sms_gateway_url="https://sms.example.test/send",
+			message_parameter="message",
+			receiver_parameter="to",
+			use_post=1,
+			get=Mock(return_value=[]),
+		)
+		with (
+			patch("frappe.get_doc", return_value=settings),
+			patch("frappe.core.doctype.sms_settings.sms_settings.get_headers", return_value={}),
+			patch("requests.request") as request,
+			patch("frappe.core.doctype.sms_settings.sms_settings.create_sms_log") as log,
+		):
+			request.return_value.status_code = 502
+			with self.assertRaises(AutomationUnknownCommitError):
+				_send_sms_via_frappe_gateway("+41791234567", "Hello")
+			log.assert_not_called()
+
+			request.return_value.status_code = 202
+			log.side_effect = RuntimeError("log failure")
+			with self.assertRaises(AutomationUnknownCommitError):
+				_send_sms_via_frappe_gateway("+41791234567", "Hello")

@@ -93,6 +93,18 @@ class TestWorkflowAIAuthoring(IntegrationTestCase):
 		):
 			return generate_draft(self.workflow.name, prompt, current, **kwargs), audit
 
+	def test_agent_linked_to_an_ai_function_runs_it_and_counts_its_tokens(self):
+		from finbyzai.hub import ledger
+		from finbyzai.workflow_builder.ai_authoring import _UsageCallback, _invoke_authoring_agent
+
+		call = ledger.log_call(source="AI Function", model="m", input_tokens=120, output_tokens=30, status="Success").name
+		usage = _UsageCallback()
+		with patch("finbyzai.hub.functions.run_function", return_value={"output": self._payload(), "ai_call": call}) as run:
+			out = _invoke_authoring_agent(_agent(ai_function="workflow_builder_generator"), "Build it", {"user_request": "Build it"}, [usage])
+		self.assertEqual(out["summary"], self._payload()["summary"])
+		self.assertEqual(run.call_args.args, ("workflow_builder_generator", {"user_request": "Build it", "query": "Build it"}))
+		self.assertEqual((usage.usage["input_tokens"], usage.usage["output_tokens"]), (120, 30))
+
 	def test_response_schema_rejects_unknown_node_types(self):
 		schema = _response_schema(["trigger.manual"])
 		with self.assertRaisesRegex(AutomationError, "schema validation"):

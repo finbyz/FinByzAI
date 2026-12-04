@@ -7,6 +7,7 @@ import json
 import re
 import socket
 import ssl
+from collections.abc import Callable
 from email import policy
 from email.parser import Parser
 from typing import Any
@@ -27,11 +28,16 @@ from .tracking import decorate_workflow_email_links, ensure_workflow_open_tracki
 
 
 MAX_WEBHOOK_RESPONSE_BYTES = 1024 * 1024
+SendClaim = Callable[[dict[str, Any]], str]
 
 
 class AutomationUnknownCommitError(AutomationError):
 	code = "WF_UNKNOWN_COMMIT"
 	http_status_code = 409
+
+
+class AutomationSendRefusedError(AutomationError):
+	"""The transport explicitly refused this request."""
 
 
 def transport_readiness() -> dict:
@@ -289,7 +295,7 @@ def repair_email_queue_communication(queue_name: str) -> str | None:
 	return communication_name
 
 
-def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, test_recipient: str | None = None) -> dict:
+def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, test_recipient: str | None = None, claim_send: SendClaim | None = None) -> dict:
 	"""Queue one workflow email. With test_recipient (WF-08) the message goes to that address only,
 	the subject starts with [TEST], and no Communication is written to the record's timeline.
 	The recipient checks still run, so a suppressed test address is not mailed."""
@@ -392,6 +398,12 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 	# a successfully delivered workflow email disappears from the record activity
 	# timeline; without the savepoint, a queueing failure could leave a false
 	# timeline entry behind.
+	if claim_send:
+		claim_send({
+			"recipient": recipient, "sender": sender, "reply_to": reply_to,
+			"subject": subject, "message": message, "raw_html": bool(content["raw_html"]),
+			"subscription_topic": subscription_topic,
+		})
 	savepoint = "automation_workflow_email"
 	frappe.db.savepoint(savepoint)
 	try:
@@ -523,7 +535,7 @@ def _post_pinned(url: str, host: str, addresses: tuple[str, ...], body: bytes, h
 			response = pool.request("POST", path, body=body, headers=headers, redirect=False, preload_content=False)
 			data = response.read(MAX_WEBHOOK_RESPONSE_BYTES + 1, cache_content=False)
 			if len(data) > MAX_WEBHOOK_RESPONSE_BYTES:
-				raise AutomationError(_("Webhook response exceeded the 1 MiB safety limit."))
+				raise AutomationUnknownCommitError(_("Webhook response exceeded the 1 MiB safety limit; verify delivery before retrying."))
 			return response.status, data
 		except (urllib3.exceptions.ConnectTimeoutError, urllib3.exceptions.NewConnectionError) as exc:
 			last_error = exc
@@ -561,7 +573,7 @@ def _consume_rate_limit(secret_name: str, limit: int) -> None:
 		raise AutomationTransientError(_("Webhook provider rate limit reached."))
 
 
-def send_webhook(run, config: dict, *, record, outputs: dict[str, Any], effect_key: str) -> dict:
+def send_webhook(run, config: dict, *, record, outputs: dict[str, Any], effect_key: str, claim_send: SendClaim | None = None) -> dict:
 	if not external_actions_enabled():
 		raise AutomationError(_("External workflow actions are disabled in Automation Settings."))
 	secret_name = str(config.get("integration_secret") or "")
@@ -594,18 +606,22 @@ def send_webhook(run, config: dict, *, record, outputs: dict[str, Any], effect_k
 		headers[str(secret.header_name)] = secret_value
 	elif secret.auth_type == "HMAC SHA256":
 		headers[str(secret.header_name or "X-Automation-Signature")] = hmac.new(secret_value.encode(), body, hashlib.sha256).hexdigest()
+	if claim_send:
+		headers["Idempotency-Key"] = claim_send({"url": url, "body": body.decode()})
 	try:
 		status, response_data = _post_pinned(url, host, addresses, body, headers)
 	except (urllib3.exceptions.ReadTimeoutError, urllib3.exceptions.ProtocolError) as exc:
 		raise AutomationUnknownCommitError(_("Webhook timed out after transmission; delivery state is unknown.")) from exc
-	if status == 429 or status >= 500:
+	if status == 408 or status >= 500:
+		raise AutomationUnknownCommitError(_("Webhook provider returned HTTP {0}; delivery state is unknown.").format(status))
+	if status == 429:
 		raise AutomationTransientError(_("Webhook provider returned HTTP {0}.").format(status))
 	if not 200 <= status < 300:
-		raise AutomationError(_("Webhook provider rejected the request with HTTP {0}.").format(status))
+		raise AutomationSendRefusedError(_("Webhook provider rejected the request with HTTP {0}.").format(status))
 	return {"status_code": status, "response_hash": hashlib.sha256(response_data).hexdigest()}
 
 
-def send_instagram_message(run, config: dict, *, record, outputs: dict[str, Any], effect_key: str) -> dict:
+def send_instagram_message(run, config: dict, *, record, outputs: dict[str, Any], effect_key: str, claim_send: SendClaim | None = None) -> dict:
 	recipient_id = str(_resolve_tree(config.get("recipient_id"), record=record, outputs=outputs) or "").strip()
 	message = str(_resolve_tree(config.get("message"), record=record, outputs=outputs) or "").strip()
 	if not recipient_id or len(recipient_id) > 140 or not message or len(message) > 2000:
@@ -636,6 +652,7 @@ def send_instagram_message(run, config: dict, *, record, outputs: dict[str, Any]
 		record=record,
 		outputs=outputs,
 		effect_key=effect_key,
+		**({"claim_send": claim_send} if claim_send else {}),
 	)
 	return {**result, "recipient_id": recipient_id}
 
@@ -784,7 +801,7 @@ def _normalise_sms_recipient(value: Any) -> str:
 	return recipient
 
 
-def _send_sms_via_frappe_gateway(recipient: str, message: str) -> int:
+def _send_sms_via_frappe_gateway(recipient: str, message: str, *, claim_send: SendClaim | None = None) -> int:
 	"""Send one SMS with bounded I/O and an observable delivery result."""
 	from frappe.core.doctype.sms_settings.sms_settings import create_sms_log, get_headers
 
@@ -807,6 +824,8 @@ def _send_sms_via_frappe_gateway(recipient: str, message: str) -> int:
 	else:
 		request_kwargs["params"] = params
 
+	if claim_send:
+		claim_send({"url": settings.sms_gateway_url, "recipient": recipient, "message": message})
 	try:
 		response = requests.request("POST" if settings.use_post else "GET", settings.sms_gateway_url, **request_kwargs)
 	except requests.ConnectTimeout as exc:
@@ -818,19 +837,24 @@ def _send_sms_via_frappe_gateway(recipient: str, message: str) -> int:
 		# automatically could send the same text twice, so require reconciliation.
 		raise AutomationUnknownCommitError(_("SMS gateway connection was lost; delivery state is unknown.")) from exc
 
-	if response.status_code == 429 or response.status_code >= 500:
+	if response.status_code == 408 or response.status_code >= 500:
+		raise AutomationUnknownCommitError(_("SMS gateway returned HTTP {0}; delivery state is unknown.").format(response.status_code))
+	if response.status_code == 429:
 		raise AutomationTransientError(_("SMS gateway returned HTTP {0}.").format(response.status_code))
 	if not 200 <= response.status_code < 300:
-		raise AutomationError(_("SMS gateway rejected the request with HTTP {0}.").format(response.status_code))
+		raise AutomationSendRefusedError(_("SMS gateway rejected the request with HTTP {0}.").format(response.status_code))
 
-	create_sms_log(
-		{"receiver_list": [recipient], "message": message.encode("utf-8"), "success_msg": False},
-		[recipient],
-	)
+	try:
+		create_sms_log(
+			{"receiver_list": [recipient], "message": message.encode("utf-8"), "success_msg": False},
+			[recipient],
+		)
+	except Exception as exc:
+		raise AutomationUnknownCommitError(_("The SMS gateway accepted the request, but recording the result failed.")) from exc
 	return response.status_code
 
 
-def send_frappe_sms(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None) -> dict:
+def send_frappe_sms(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, claim_send: SendClaim | None = None) -> dict:
 	if not external_actions_enabled():
 		raise AutomationError(_("External workflow actions are disabled in Automation Settings."))
 
@@ -852,10 +876,16 @@ def send_frappe_sms(run, config: dict, *, record, outputs: dict[str, Any], workf
 	if hook_methods:
 		# Preserve Frappe's documented extension point. A successful return means the
 		# custom provider accepted responsibility for delivery.
-		frappe.get_attr(hook_methods[-1])([recipient], message, sender_name, False)
+		send_sms = frappe.get_attr(hook_methods[-1])
+		if claim_send:
+			claim_send({"provider": hook_methods[-1], "recipient": recipient, "message": message, "sender": sender_name})
+		try:
+			send_sms([recipient], message, sender_name, False)
+		except Exception as exc:
+			raise AutomationUnknownCommitError(_("The custom SMS provider failed without confirming delivery.")) from exc
 		status_code = None
 	else:
-		status_code = _send_sms_via_frappe_gateway(recipient, message)
+		status_code = _send_sms_via_frappe_gateway(recipient, message, **({"claim_send": claim_send} if claim_send else {}))
 
 	result = {"recipient": recipient, "status": "SENT", "status_code": status_code, "consent_check": True}
 	if sender_name:
@@ -874,6 +904,7 @@ def execute_external(
 	workflow_settings: dict | None = None,
 	node_id: str | None = None,
 	token_name: str | None = None,
+	claim_send: SendClaim | None = None,
 ) -> dict:
 	if node_type in {"action.ai_generate", "action.ai_support_agent"}:
 		if not node_id or not token_name:
@@ -890,16 +921,17 @@ def execute_external(
 			token_name=token_name,
 			outputs=outputs,
 		)
+	send_options = {"claim_send": claim_send} if claim_send else {}
 	if node_type == "action.send_email":
-		output = queue_email(run, config, record=record, outputs=outputs, workflow_settings=workflow_settings)
+		output = queue_email(run, config, record=record, outputs=outputs, workflow_settings=workflow_settings, **send_options)
 	elif node_type == "action.webhook":
-		output = send_webhook(run, config, record=record, outputs=outputs, effect_key=effect_key)
+		output = send_webhook(run, config, record=record, outputs=outputs, effect_key=effect_key, **send_options)
 	elif node_type == "action.instagram_message":
-		output = send_instagram_message(run, config, record=record, outputs=outputs, effect_key=effect_key)
+		output = send_instagram_message(run, config, record=record, outputs=outputs, effect_key=effect_key, **send_options)
 	elif node_type == "action.asana":
 		output = execute_asana(config, record=record, outputs=outputs)
 	elif node_type == "action.send_sms":
-		output = send_frappe_sms(run, config, record=record, outputs=outputs, workflow_settings=workflow_settings)
+		output = send_frappe_sms(run, config, record=record, outputs=outputs, workflow_settings=workflow_settings, **send_options)
 	else:
 		raise AutomationError(_("Unsupported external action."))
 	return {"status": "COMPLETE", "output": output}

@@ -1,0 +1,205 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "label",
+  "key_type",
+  "enabled",
+  "owner_user",
+  "column_break_1",
+  "key_id",
+  "secret_hash",
+  "expires_on",
+  "last_used",
+  "section_scopes",
+  "scope_chat",
+  "scope_run_function",
+  "scope_read_runs",
+  "column_break_2",
+  "rate_limit_per_minute",
+  "visitor_limit_per_hour",
+  "ip_limit_per_hour",
+  "section_allowed",
+  "allowed_agents",
+  "allowed_functions",
+  "allowed_origins"
+ ],
+ "fields": [
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Label",
+   "reqd": 1
+  },
+  {
+   "default": "Secret",
+   "description": "A secret key is for servers. A public key is for the chat widget on a web page: it can only chat with one agent and only from its allowed origins.",
+   "fieldname": "key_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Type",
+   "options": "Secret\nPublic",
+   "reqd": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   " never widen them. Calls with a secret key run as this user.": 1,
+   "description": "The key can only narrow this user's rights",
+   "fieldname": "owner_user",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Owner",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   "description": "Shown always. The secret is shown once when the key is made.",
+   "fieldname": "key_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Key ID",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "secret_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Secret Hash",
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_on",
+   "fieldtype": "Datetime",
+   "label": "Expires On"
+  },
+  {
+   "fieldname": "last_used",
+   "fieldtype": "Datetime",
+   "label": "Last Used",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_scopes",
+   "fieldtype": "Section Break",
+   "label": "What It May Do"
+  },
+  {
+   "default": "1",
+   "fieldname": "scope_chat",
+   "fieldtype": "Check",
+   "label": "Chat With Agents"
+  },
+  {
+   "fieldname": "scope_run_function",
+   "fieldtype": "Check",
+   "label": "Run AI Functions"
+  },
+  {
+   "fieldname": "scope_read_runs",
+   "fieldtype": "Check",
+   "label": "Read Runs"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break",
+   "label": "Column Break 2"
+  },
+  {
+   "default": "60",
+   "description": "For the whole key.",
+   "fieldname": "rate_limit_per_minute",
+   "fieldtype": "Int",
+   "label": "Calls Per Minute"
+  },
+  {
+   "default": "30",
+   "fieldname": "visitor_limit_per_hour",
+   "fieldtype": "Int",
+   "label": "Messages Per Visitor Per Hour"
+  },
+  {
+   "default": "120",
+   "fieldname": "ip_limit_per_hour",
+   "fieldtype": "Int",
+   "label": "Messages Per IP Address Per Hour"
+  },
+  {
+   "fieldname": "section_allowed",
+   "fieldtype": "Section Break",
+   "label": "Allowed"
+  },
+  {
+   "description": "Empty means no agent.",
+   "fieldname": "allowed_agents",
+   "fieldtype": "Table",
+   "label": "Allowed Agents",
+   "options": "AI API Key Agent"
+  },
+  {
+   "description": "Empty means no function.",
+   "fieldname": "allowed_functions",
+   "fieldtype": "Table",
+   "label": "Allowed AI Functions",
+   "options": "AI API Key Function"
+  },
+  {
+   " like https://www.example.com. A public key needs at least one.": 1,
+   "description": "One per line",
+   "fieldname": "allowed_origins",
+   "fieldtype": "Small Text",
+   "label": "Allowed Origins"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "AI API Key",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "label",
+ "track_changes": 1
+}

@@ -3,19 +3,19 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
-  --color-brand-50: #fff3ef;
-  --color-brand-100: #ffe1d8;
-  --color-brand-200: #ffc4b2;
-  --color-brand-300: #ff9e82;
-  --color-brand-500: #ff5c35;
-  --color-brand-600: #e84c26;
-  --color-brand-700: #c83c1c;
+  --color-brand-50: #eef6fd;
+  --color-brand-100: #d9eafb;
+  --color-brand-200: #b4d6f6;
+  --color-brand-300: #82baee;
+  --color-brand-500: #2f8fe0;
+  --color-brand-600: #1f77c6;
+  --color-brand-700: #185f9f;
   --color-magic-50: #f7f3ff;
   --color-magic-100: #eee5ff;
   --color-magic-500: #7c5cff;
   --color-magic-600: #6847ef;
   --color-ink-950: #192733;
-  --color-navy-950: #17202a;
+  --color-navy-950: #0b2a4a;
   --shadow-workflow-node: 0 1px 2px rgb(25 39 51 / 0.06), 0 10px 28px rgb(25 39 51 / 0.09);
   --shadow-workflow-panel: 0 24px 70px rgb(25 39 51 / 0.16), 0 2px 10px rgb(25 39 51 / 0.08);
   --font-sans: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -40,7 +40,7 @@
   --canvas-bg: #f7f7f5;
   --canvas-dot: #d3d8dc;
   --panel-shadow: 0 1px 2px rgb(25 39 51 / 0.05), 0 12px 36px rgb(25 39 51 / 0.1), 0 0 0 1px rgb(25 39 51 / 0.03);
-  --focus-ring: rgb(255 92 53 / 0.2);
+  --focus-ring: rgb(47 143 224 / 0.25);
 }
 
 [data-theme="dark"] {
@@ -61,7 +61,7 @@
   --canvas-bg: #121b23;
   --canvas-dot: #33424f;
   --panel-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 20px 48px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.04);
-  --focus-ring: rgb(255 125 93 / 0.26);
+  --focus-ring: rgb(110 180 240 / 0.32);
 }
 
 * { box-sizing: border-box; }
@@ -133,8 +133,8 @@ button:disabled { cursor: not-allowed; }
 .inspector-resize-handle:hover,
 .inspector-resize-handle:focus-visible {
   outline: none;
-  color: #e84c26;
-  background: rgb(255 107 71 / 0.06);
+  color: #1f77c6;
+  background: rgb(47 143 224 / 0.08);
 }
 .inspector-resize-handle:hover::before,
 .inspector-resize-handle:focus-visible::before {
@@ -295,7 +295,7 @@ button:disabled { cursor: not-allowed; }
 .btn-ghost { border: 1px solid transparent; color: var(--text-muted); background: transparent; }
 .btn-ghost:hover:not(:disabled) { color: var(--heading-color); background: color-mix(in srgb, var(--subtle-fg) 80%, transparent); }
 .btn-primary {
-  border: 1px solid #e84c26;
+  border: 1px solid #1f77c6;
   color: white;
   background: linear-gradient(135deg, #ff704d 0%, #ff5c35 60%, #ff4000 100%);
   box-shadow: 0 1px 2px rgb(129 39 17 / 0.18), 0 6px 16px rgb(255 92 53 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.2);
@@ -616,3 +616,19 @@ button:disabled { cursor: not-allowed; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* FinByzAI Studio: navy menu, amber accent, azure links (colours above) */
+.studio-shell { display: flex; height: 100vh; overflow: hidden; background: var(--bg-color); color: var(--text-color); }
+.studio-nav { display: flex; width: 232px; flex: none; flex-direction: column; overflow-y: auto; background: #0b2a4a; color: #d8e3ef; padding: 14px 10px; }
+.studio-nav[data-collapsed="true"] { width: 56px; }
+.studio-nav[data-collapsed="true"] .nav-label, .studio-nav[data-collapsed="true"] .nav-group { display: none; }
+.studio-nav .nav-group { margin: 14px 10px 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #f5a623; }
+.studio-nav a { display: flex; align-items: center; gap: 10px; border-radius: 8px; padding: 7px 10px; font-size: 13px; color: inherit; text-decoration: none; }
+.studio-nav a:hover { background: rgb(255 255 255 / 0.08); }
+.studio-nav a[aria-current="page"] { background: rgb(47 143 224 / 0.28); color: #fff; }
+.studio-main { min-width: 0; flex: 1; overflow: auto; }
+.studio-page { margin: 0 auto; max-width: 1180px; padding: 28px 24px 56px; }
+.studio-field { width: 100%; border: 1px solid var(--border-color); border-radius: 8px; background: var(--fg-color); padding: 8px 10px; font-size: 13px; color: var(--text-color); }
+.studio-field:focus { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+.studio-tab { border: 0; border-bottom: 2px solid transparent; background: none; padding: 8px 12px; font-size: 13px; color: var(--text-muted); }
+.studio-tab[aria-selected="true"] { border-color: #f5a623; color: var(--heading-color); font-weight: 700; }

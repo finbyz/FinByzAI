@@ -1,0 +1,241 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:title",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "enabled",
+  "url",
+  "transport",
+  "engine",
+  "column_break_1",
+  "auth_type",
+  "header_name",
+  "api_key",
+  "allowed_roles",
+  "section_sync",
+  "last_synced_on",
+  "sync_error",
+  "server_info",
+  "tools",
+  "section_oauth",
+  "oauth_scopes",
+  "oauth_client_id",
+  "oauth_client_secret",
+  "column_break_2",
+  "authorization_endpoint",
+  "token_endpoint",
+  "registration_endpoint",
+  "oauth_resource",
+  "section_tokens",
+  "user_tokens"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Title",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "description": "The MCP endpoint (Streamable HTTP) such as https://mcp.example.com/mcp",
+   "fieldname": "url",
+   "fieldtype": "Data",
+   "label": "Server URL",
+   "options": "URL",
+   "reqd": 1
+  },
+  {
+   "default": "Streamable HTTP",
+   "fieldname": "transport",
+   "fieldtype": "Select",
+   "label": "Transport",
+   "options": "Streamable HTTP"
+  },
+  {
+   "description": "The app or team that owns this server",
+   "fieldname": "engine",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Engine"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   "default": "None",
+   "fieldname": "auth_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Authentication",
+   "options": "None\nAPI Key Header\nBearer Token\nOAuth"
+  },
+  {
+   "depends_on": "eval:doc.auth_type=='API Key Header'",
+   "description": "Such as X-API-Key",
+   "fieldname": "header_name",
+   "fieldtype": "Data",
+   "label": "Header Name"
+  },
+  {
+   "depends_on": "eval:['API Key Header', 'Bearer Token'].includes(doc.auth_type)",
+   "fieldname": "api_key",
+   "fieldtype": "Password",
+   "label": "Key or Token"
+  },
+  {
+   "description": "Who may call its tools. Empty means every system user.",
+   "fieldname": "allowed_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Allowed Roles",
+   "options": "MCP Server Role"
+  },
+  {
+   "fieldname": "section_sync",
+   "fieldtype": "Section Break",
+   "label": "Tools"
+  },
+  {
+   "fieldname": "last_synced_on",
+   "fieldtype": "Datetime",
+   "label": "Last Synced On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sync_error",
+   "fieldtype": "Small Text",
+   "label": "Last Sync Error",
+   "read_only": 1
+  },
+  {
+   "fieldname": "server_info",
+   "fieldtype": "Small Text",
+   "label": "Server Info",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tools",
+   "fieldtype": "Table",
+   "label": "Tools",
+   "options": "MCP Server Tool"
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "eval:doc.auth_type=='OAuth'",
+   "fieldname": "section_oauth",
+   "fieldtype": "Section Break",
+   "label": "OAuth"
+  },
+  {
+   "description": "Space separated. Empty uses the server's defaults.",
+   "fieldname": "oauth_scopes",
+   "fieldtype": "Data",
+   "label": "Scopes"
+  },
+  {
+   "description": "Filled by dynamic registration when the server offers it",
+   "fieldname": "oauth_client_id",
+   "fieldtype": "Data",
+   "label": "Client ID"
+  },
+  {
+   "fieldname": "oauth_client_secret",
+   "fieldtype": "Password",
+   "label": "Client Secret"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break",
+   "label": "Column Break 2"
+  },
+  {
+   "fieldname": "authorization_endpoint",
+   "fieldtype": "Data",
+   "label": "Authorization Endpoint",
+   "read_only": 1
+  },
+  {
+   "fieldname": "token_endpoint",
+   "fieldtype": "Data",
+   "label": "Token Endpoint",
+   "read_only": 1
+  },
+  {
+   "fieldname": "registration_endpoint",
+   "fieldtype": "Data",
+   "label": "Registration Endpoint",
+   "read_only": 1
+  },
+  {
+   "fieldname": "oauth_resource",
+   "fieldtype": "Data",
+   "label": "Resource",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "eval:doc.auth_type=='OAuth'",
+   "fieldname": "section_tokens",
+   "fieldtype": "Section Break",
+   "label": "Signed-in Users"
+  },
+  {
+   "fieldname": "user_tokens",
+   "fieldtype": "Table",
+   "label": "User Tokens",
+   "options": "MCP Server Token",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "MCP Server",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "FinByzAI User"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

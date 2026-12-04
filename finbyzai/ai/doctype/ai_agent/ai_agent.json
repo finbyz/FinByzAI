@@ -7,8 +7,12 @@
  "engine": "InnoDB",
  "field_order": [
   "title",
+  "disabled",
   "llm_provider",
   "llm",
+  "ai_function",
+  "flow_agent",
+  "flow_run_as",
   "gemini_cache",
   "knowledge_base",
   "tools",
@@ -39,6 +43,15 @@
    "unique": 1
   },
   {
+   "default": "0",
+   "description": "A disabled agent does not run. Used to retire agents that nothing uses (TASK41809).",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Disabled"
+  },
+  {
    "depends_on": "eval:doc.agent_type != 'Gemini Cache Agent';",
    "fieldname": "llm_provider",
    "fieldtype": "Link",
@@ -57,6 +70,28 @@
    "label": "LLM",
    "mandatory_depends_on": "eval:doc.agent_type != 'Gemini Cache Agent';",
    "options": "LLM"
+  },
+  {
+   "description": "When set, invoking this agent runs the hub AI Function instead (one-shot agents moved to the hub).",
+   "fieldname": "ai_function",
+   "fieldtype": "Link",
+   "label": "Runs as AI Function",
+   "options": "AI Function"
+  },
+  {
+   "description": "When set, invoking this agent runs the Flow Agent instead, in a background job, as the service user below.",
+   "fieldname": "flow_agent",
+   "fieldtype": "Link",
+   "label": "Runs as Flow Agent",
+   "options": "Flow Agent"
+  },
+  {
+   "depends_on": "flow_agent",
+   "description": "The user the Flow run belongs to. Never Administrator.",
+   "fieldname": "flow_run_as",
+   "fieldtype": "Link",
+   "label": "Flow Run As",
+   "options": "User"
   },
   {
    "fieldname": "chat_messages_section",
@@ -160,19 +195,19 @@
    "label": "Max Tokens"
   },
   {
+   "default": "Default",
+   "depends_on": "eval:doc.agent_type != 'Image Generation Agent'",
+   "description": "Default uses the model default. Available levels depend on the selected model.",
    "fieldname": "thinking_level",
    "fieldtype": "Select",
    "label": "Thinking Level",
-   "options": "Default\nLow\nMedium\nHigh",
-   "default": "Default",
-   "depends_on": "eval:doc.agent_type != 'Image Generation Agent'",
-   "description": "Default uses the model default. Available levels depend on the selected model."
+   "options": "Default\nLow\nMedium\nHigh"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2025-11-12 09:58:46.698786",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "AI",
  "name": "AI Agent",

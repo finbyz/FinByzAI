@@ -1,0 +1,68 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "kill_switch",
+  "kill_reason",
+  "section_audit",
+  "audit_doctypes"
+ ],
+ "fields": [
+  {
+   " every hub AI call and agent run is refused.": 1,
+   "description": "When on",
+   "fieldname": "kill_switch",
+   "fieldtype": "Check",
+   "label": "Stop All Hub AI Calls"
+  },
+  {
+   "depends_on": "kill_switch",
+   "fieldname": "kill_reason",
+   "fieldtype": "Small Text",
+   "label": "Reason"
+  },
+  {
+   "fieldname": "section_audit",
+   "fieldtype": "Section Break",
+   "label": "Audit Link"
+  },
+  {
+   "description": "Records of these DocTypes created or changed by AI get an AI Source field.",
+   "fieldname": "audit_doctypes",
+   "fieldtype": "Table MultiSelect",
+   "label": "DocTypes With AI Source Field",
+   "options": "FinByzAI Hub Audit DocType"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "FinByzAI Hub Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
