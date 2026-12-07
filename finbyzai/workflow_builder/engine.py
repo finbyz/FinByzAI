@@ -81,6 +81,64 @@ def _email_check_reason(email: str) -> str | None:
 		return None
 
 
+def _mail_servers(domain: str) -> list[str]:
+	"""MX hosts of a domain, best first. A domain without MX records is its own mail server."""
+	import dns.resolver
+
+	resolver = dns.resolver.Resolver()
+	resolver.lifetime = 3
+	try:
+		answer = resolver.resolve(domain, "MX")
+		return [str(record.exchange).rstrip(".") for record in sorted(answer, key=lambda record: record.preference)]
+	except dns.resolver.NoAnswer:
+		return [domain]
+
+
+def _mailbox_status(email: str, timeout: int = 8) -> str:
+	"""WF-29: ask the recipient's mail server whether it accepts this address, without sending a message.
+
+	"confirmed"   the server accepted the address and does not accept random addresses
+	"not_found"   the server said the mailbox does not exist (a 5xx answer for this address)
+	"unconfirmed" no clear answer: port 25 blocked, temporary error (greylisting), catch-all domain,
+	              or a server that does not answer before the message is sent. Never a rejection.
+	"""
+	import smtplib
+
+	domain = email.rsplit("@", 1)[-1].lower()
+	sender = frappe.db.get_value("Email Account", {"default_outgoing": 1, "enable_outgoing": 1}, "email_id") or f"postmaster@{domain}"
+	try:
+		servers = _mail_servers(domain)[:2]
+	except Exception:
+		return "unconfirmed"
+	for host in servers:
+		try:
+			with smtplib.SMTP(host, 25, timeout=timeout) as smtp:
+				smtp.ehlo_or_helo_if_needed()
+				smtp.mail(sender)
+				code, _message = smtp.rcpt(email)
+				if 500 <= code < 600:
+					return "not_found" if code in {550, 551, 553} else "unconfirmed"
+				if code not in {250, 251}:
+					return "unconfirmed"
+				# A server that accepts anything (catch-all) proves nothing about this mailbox.
+				probe_code, _message = smtp.rcpt(f"no-such-mailbox-{frappe.generate_hash(length=10)}@{domain}")
+				return "unconfirmed" if probe_code in {250, 251} else "confirmed"
+		except (OSError, smtplib.SMTPException):
+			continue
+	return "unconfirmed"
+
+
+def _email_verification(email: str, check_mailbox: bool = False) -> dict:
+	"""Syntax and domain check; with check_mailbox the mail server is asked about the mailbox too."""
+	reason = _email_check_reason(email)
+	result = {"email": email, "valid": reason is None, "reason": reason, "mailbox": "not_checked"}
+	if reason is None and check_mailbox:
+		result["mailbox"] = _mailbox_status(email)
+		if result["mailbox"] == "not_found":
+			result.update(valid=False, reason="MAILBOX_NOT_FOUND")
+	return result
+
+
 def _set_field(record, fieldname: str, value) -> None:
 	"""Contact e-mail and phone live in child tables, so they are added as primary entries."""
 	if record.doctype == "Contact" and fieldname in CONTACT_CHANNEL_FIELDS:
@@ -1431,9 +1489,8 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 	elif node_type == "action.verify_email":
 		check_execution_permission(record, "read")
 		email = str(resolve_value(config.get("email"), record=value_record, outputs=outputs) or "").strip()
-		reason = _email_check_reason(email)
-		valid = reason is None
-		result = {"email": email, "valid": valid, "reason": reason}
+		result = _email_verification(email, bool(cint(config.get("check_mailbox"))))
+		valid = result["valid"]
 		store_field = str(config.get("store_in_field") or "").strip()
 		if store_field:
 			target = frappe.get_doc(record.doctype, record.name, for_update=True)
@@ -3931,8 +3988,7 @@ def simulate_graph(graph: dict, record, *, start_node_id: str | None = None, exe
 			entry["status"] = "OBSERVED"
 			entry["confidence"] = "observed"
 			email = str(resolve_value(config.get("email"), record=record, outputs=outputs) or "").strip()
-			reason = _email_check_reason(email)
-			entry["output"] = {"email": email, "valid": reason is None, "reason": reason}
+			entry["output"] = _email_verification(email, bool(cint(config.get("check_mailbox"))))
 		elif node["type"] == "action.mark_communications_read":
 			entry["status"] = "PREDICTED"
 			entry["confidence"] = "predicted"

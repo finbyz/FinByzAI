@@ -353,6 +353,7 @@ NODE_GUIDE: dict[str, dict[str, Any]] = {
 		"params": {
 			"email": "Address to check, as a VALUE BINDING. Required.",
 			"store_in_field": "Optional field on the record that receives Valid or Invalid.",
+			"check_mailbox": "Optional, 1 to ask the recipient's mail server whether the mailbox exists. Output 'mailbox' is confirmed, not_found or unconfirmed.",
 		},
 	},
 }

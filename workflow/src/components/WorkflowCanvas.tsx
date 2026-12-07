@@ -192,7 +192,7 @@ export function nodeSummary(node: WorkflowNode, primaryDoctype: string) {
   if (node.type === 'action.copy_record') return `Create a new ${primaryDoctype} from this record`
   if (node.type === 'action.merge_contact') return Array.isArray(config.match_fields) && config.match_fields.length ? `Merge Contact by ${config.match_fields.map(String).join(config.match_mode === 'any' ? ' or ' : ' and ')}` : 'Choose Contact identity fields'
   if (node.type === 'action.unassign_record') return 'Close every open Frappe assignment for this record'
-  if (node.type === 'action.verify_email') return 'Check email syntax and expose valid/reason outputs'
+  if (node.type === 'action.verify_email') return config.check_mailbox ? 'Check email syntax, domain and mailbox' : 'Check email syntax and domain'
   if (node.type === 'action.mark_communications_read') return 'Mark linked received Communications as seen'
   if (node.type === 'action.remove_from_workflow') return config.target_workflow === 'current' || !config.target_workflow ? 'End this record’s current workflow runs' : `Remove this record from ${String(config.target_workflow)}`
   if (node.type === 'action.complete_goal') return `Mark ${String(config.goal || 'goal reached')} and end this path`
