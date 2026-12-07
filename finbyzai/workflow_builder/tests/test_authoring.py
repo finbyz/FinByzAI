@@ -270,6 +270,17 @@ class TestAutomationAuthoring(IntegrationTestCase):
 			issues = validate_bindings(graph, "Administrator")
 		self.assertIn("EMAIL_UNSUBSCRIBE_REQUIRED", {issue["code"] for issue in issues})
 
+	def test_quick_marketing_email_cannot_be_published(self):
+		graph = empty_graph("Customer")
+		graph["nodes"].append({
+			"id": "email", "type": "action.send_email", "type_version": 2,
+			"config": {"content_mode": "inline", "subject": "Hi", "message": "Hello", "subscription_topic": "Marketing E-Mails",
+				"recipient": {"kind": "literal", "value": "person@example.com"}},
+		})
+		graph["edges"] = [{"id": "edge-1", "source": "trigger-1", "source_handle": "default", "target": "email"}]
+		issues = validate_bindings(graph, "Administrator")
+		self.assertIn("EMAIL_UNSUBSCRIBE_REQUIRED", {issue["code"] for issue in issues})
+
 	def test_email_step_without_email_type_cannot_be_published(self):
 		from unittest.mock import patch
 		graph = empty_graph("Customer")

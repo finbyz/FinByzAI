@@ -204,15 +204,16 @@ def capture_customer_portal_login(login_manager=None) -> None:
 	"""Emit a Customer event once Frappe has created a website-user session."""
 	if not login_manager or getattr(login_manager, "user_type", None) != "Website User":
 		return
+	# A sign-in without a Customer (a Contact or Lead only) still starts Contact and Lead workflows.
+	customer = None
 	try:
 		from customer_portal.utils.portal import get_current_customer_name
 
 		customer = get_current_customer_name()
 	except (ImportError, frappe.PermissionError, frappe.DoesNotExistError):
-		return
+		customer = None
 	except Exception:
 		frappe.log_error(title="Customer Portal workflow login event failed", message=frappe.get_traceback())
-		return
 	session_id = str(getattr(frappe.session, "sid", "") or frappe.generate_hash(length=20))
 	payload = {
 		"event_id": f"customer-portal:{session_id}",

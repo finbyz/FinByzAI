@@ -364,8 +364,10 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 	consent_urls = None
 	if policy_enabled:
 		from finbyzreach.subscription_preferences import address_urls
-		from finbyzreach.consent import delivery_footer
-		language = record.get("language") or "de"
+		from finbyzreach.consent import UNSUBSCRIBE_MISSING
+		# CS-05: the unsubscribe and preference-center links open in the language of the email,
+		# not of the person. A quick email has no language of its own, so the person's is used.
+		language = _email_link_language(content, record)
 		consent_urls = address_urls(recipient, subscription_topic, language=language)
 		if content.get("content_mode") == "template":
 			# EM-11: render the template again with this recipient's links. Rendered
@@ -378,16 +380,15 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 				extra_context=consent_urls,
 			)
 			message = content["message"]
-		# EM-11: an email built with its own Unsubscribe link gets no second one.
-		# The footer is only the fallback for marketing content without that link,
-		# such as a quick email, so every marketing email can still be opted out of.
+		# EM-11: the system adds no links of its own. A marketing email without its own
+		# Unsubscribe link is not sent, as in the Email Campaign Studio.
 		# The template may HTML-escape the link ("&" as "&amp;"), so look for both spellings.
 		unsubscribe_url = str(consent_urls.get("unsubscribe_url") or "")
 		has_own_link = bool(unsubscribe_url) and (
 			unsubscribe_url in message or frappe.utils.escape_html(unsubscribe_url) in message
 		)
 		if subscription_topic != "Transactional" and not has_own_link:
-			message = delivery_footer(message, consent_urls, language=language)
+			raise AutomationError(_(UNSUBSCRIBE_MISSING))
 	# Keep Communication and Email Queue atomic. Without the Communication link,
 	# a successfully delivered workflow email disappears from the record activity
 	# timeline; without the savepoint, a queueing failure could leave a false

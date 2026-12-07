@@ -647,6 +647,11 @@ def validate_bindings(graph: dict, execution_user: str, workflow_name: str | Non
 				source = (template_html.response_html if template_html and template_html.use_html else (template_html.response if template_html else "")) or ""
 				if chosen_type and chosen_type != "Transactional" and template_html and not email_has_unsubscribe(source):
 					issues.append({"severity": "error", "code": "EMAIL_UNSUBSCRIBE_REQUIRED", "node_id": node_id, "path": f"nodes.{node_id}.config.email_template", "message": _(UNSUBSCRIBE_MISSING)})
+			# EM-11: a quick email has no Unsubscribe block and the system adds no link of its own,
+			# so a quick email can only be Transactional. Marketing emails come from the Emails area.
+			quick_type = str(config.get("subscription_topic") or "").strip()
+			if content_mode == "inline" and quick_type and quick_type != "Transactional":
+				issues.append({"severity": "error", "code": "EMAIL_UNSUBSCRIBE_REQUIRED", "node_id": node_id, "path": f"nodes.{node_id}.config.content_mode", "message": _("A quick email has no unsubscribe link. Choose an email from Emails, or set the email type to Transactional.")})
 		if node_type == "action.send_sms":
 			for key in ("recipient", "message"):
 				try:

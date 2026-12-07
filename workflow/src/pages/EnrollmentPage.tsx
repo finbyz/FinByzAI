@@ -987,8 +987,8 @@ export function EnrollmentPage() {
                 Reach the right records, safely.
               </h1>
               <p className="text-muted mt-2 max-w-2xl text-xs leading-5">
-                Preview eligible records, run version-pinned backfills, and
-                schedule recurring enrollment with durable recovery controls.
+                Preview eligible records, enrol them in bulk, and schedule
+                recurring enrolment with recovery controls.
               </p>
             </div>
             <div className="flex items-center gap-3 rounded-xl border border-[var(--border-color)] bg-white/40 dark:bg-transparent p-4 shadow-sm">

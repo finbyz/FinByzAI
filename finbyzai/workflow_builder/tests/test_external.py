@@ -309,8 +309,8 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		self.assertNotIn('href="#"', html)
 		self.assertNotIn("email-preferences", html)
 
-	def test_quick_email_without_unsubscribe_link_still_gets_one(self):
-		"""Marketing content without its own link (a quick email) keeps the footer fallback."""
+	def test_marketing_email_without_unsubscribe_link_is_not_sent(self):
+		"""EM-11: the system adds no footer. A marketing email without its own link is refused."""
 		config = {
 			"content_mode": "inline",
 			"recipient": {"kind": "literal", "value": "person@example.com"},
@@ -326,11 +326,19 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 				"email_template": None,
 			}
 
-		html, renders = self._marketing_send(config, contents)
-		self.assertEqual(len(renders), 1)
-		self.assertIn("email-preferences", html)
-		self.assertEqual(html.count("https://example.com/unsubscribe?x=1"), 1)
-		self.assertIn("Abmelden", html)
+		with self.assertRaises(AutomationError) as raised:
+			self._marketing_send(config, contents)
+		self.assertIn("unsubscribe link", str(raised.exception))
+
+	def test_link_language_follows_the_email_not_the_person(self):
+		"""CS-05: a French email links to the French pages, whatever language the record has."""
+		from finbyzai.workflow_builder.external import _email_link_language
+
+		with patch.object(frappe.db, "has_column", return_value=True), patch.object(frappe.db, "get_value", return_value="fr"):
+			self.assertEqual(_email_link_language({"email_template": "Stammtisch FR"}, {"language": "de"}), "fr")
+		with patch.object(frappe.db, "has_column", return_value=True), patch.object(frappe.db, "get_value", return_value=None):
+			self.assertEqual(_email_link_language({"email_template": "Old email"}, {"language": "it"}), "it")
+		self.assertEqual(_email_link_language({"email_template": None}, {}), "de")
 
 	def test_email_action_uses_rendered_template_and_returns_traceable_outputs(self):
 		run = SimpleNamespace(record_doctype="Lead", record_name="LEAD-1")
