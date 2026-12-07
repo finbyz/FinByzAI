@@ -11,7 +11,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime, validate_email_address
 
-from . import emailing
+from . import emailing, access
 from .constants import AUTOMATION_ROLES
 from .trigger_groups import match_settings
 from .folders import ensure_folder_path, normalize_folder_path
@@ -392,6 +392,11 @@ def validate_bindings(graph: dict, execution_user: str, workflow_name: str | Non
 					continue
 				operator = predicate.get("operator")
 				try:
+					if operator == "in_segment":
+						from finbyzreach.segment_service import workflow_condition_query
+
+						workflow_condition_query(predicate.get("value"), primary_doctype, execution_user)
+						continue
 					assert_field_access(
 						primary_doctype,
 						fieldname,
@@ -399,7 +404,7 @@ def validate_bindings(graph: dict, execution_user: str, workflow_name: str | Non
 						user=execution_user,
 						capability=("condition_scalar", "condition_collection") if operator in {"is_set", "is_not_set"} else "condition_collection" if operator in {"contains_any", "contains_all", "contains_none"} else "condition_scalar",
 					)
-				except frappe.PermissionError as exc:
+				except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError) as exc:
 					issues.append({"severity": "error", "code": "FIELD_PERMISSION", "node_id": node_id, "path": expression_path, "message": str(exc)})
 		if node_type == "trigger.document_change":
 			for field_index, fieldname in enumerate(config.get("watch_fields") or []):
@@ -892,7 +897,7 @@ def list_workflow_records(
 		"Automation Workflow",
 		filters=filters,
 		or_filters=or_filters,
-		fields=["name", "title", "folder", "primary_doctype", "status", "active_version", "latest_version", "execution_user", "modified", "owner"],
+		fields=["name", "title", "folder", "primary_doctype", "status", "active_version", "latest_version", "execution_user", "modified", "owner", "delete_access_json"],
 		order_by="modified desc",
 		start=max(cint(start), 0),
 		limit=limit + 1,
@@ -912,7 +917,12 @@ def list_workflow_records(
 		if version_names
 		else {}
 	)
+	shares = {row.share_name: row for row in frappe.get_all("DocShare",
+		filters={"share_doctype": "Automation Workflow", "share_name": ["in", [row.name for row in visible_rows]], "user": frappe.session.user},
+		fields=["share_name", "read", "write"], limit_page_length=0)} if visible_rows else {}
 	for row in visible_rows:
+		row["permissions"] = access.capabilities(row, share=shares.get(row.name))
+		row.pop("delete_access_json", None)
 		row["trigger_type"] = None
 		if row.get("active_version"):
 			graph = parse_object(
@@ -1057,9 +1067,10 @@ def _delete_workflow_history(workflow) -> dict[str, int]:
 
 def delete_workflow_record(workflow_name: str, delete_history: bool = False) -> dict:
 	"""Delete a disposable draft or, for System Managers, a disabled workflow."""
-	workflow = _workflow(workflow_name, "write", for_update=True)
-	# Deleting needs the Automation Manager role (or System Manager); an owner may drop an unused draft.
-	can_delete = bool(AUTOMATION_ROLES["deleter"].intersection(frappe.get_roles()))
+	workflow = _workflow(workflow_name, "read", for_update=True)
+	if access.read_only(workflow):
+		raise AutomationPermissionError(_("This workflow is shared with you as read-only."))
+	can_delete = access.can_delete(workflow)
 	if workflow.owner != frappe.session.user and not can_delete:
 		raise AutomationPermissionError(_("Only the workflow owner or an Automation Manager can delete this draft."))
 	has_history = bool(workflow.active_version or cint(workflow.latest_version)) or any(
@@ -1072,10 +1083,12 @@ def delete_workflow_record(workflow_name: str, delete_history: bool = False) -> 
 		)
 	)
 	if not has_history and workflow.status == "DRAFT":
+		if not can_delete:
+			workflow.check_permission("write")
 		counts = _delete_workflow_history(workflow)
 		return {"workflow_id": workflow.name, "deleted": True, "history_deleted": False, "counts": counts}
 	if not can_delete:
-		raise AutomationPermissionError(_("Only an Automation Manager or System Manager can permanently delete workflow history."))
+		raise AutomationPermissionError(_("You need explicit delete access or the Automation Manager or System Manager role to permanently delete workflow history."))
 	if not cint(delete_history):
 		raise AutomationError(_("Confirm permanent deletion of this workflow and its history."))
 	if workflow.status in {"ACTIVE", "PAUSED"}:

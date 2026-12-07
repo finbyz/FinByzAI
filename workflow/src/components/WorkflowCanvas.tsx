@@ -74,6 +74,7 @@ function conditionSummary(condition: Record<string, unknown> | undefined) {
 	if (!condition) return 'Route records using field criteria'
 	if (condition.kind === 'predicate' && condition.field) {
 		const operator = String(condition.operator || 'eq')
+		if (operator === 'in_segment') return condition.value ? `Uses filters from ${String(condition.value)}` : 'Choose segment filters'
 		const prefix = `${String(condition.field)} ${conditionOperatorLabels[operator] || operator}`
 		return ['is_set', 'is_not_set'].includes(operator) ? prefix : `${prefix} ${String(condition.value ?? '')}`
 	}

@@ -228,6 +228,8 @@ class TestAutomationEvents(IntegrationTestCase):
 			"CUSTOMER-1",
 			source="EVENT:commerce.order.abandoned",
 			occurrence_key="commerce.order.abandoned:shopping-cart:CART-1:abandoned:6h",
+			event_topic="commerce.order.abandoned",
+			event_payload={"event_id": "shopping-cart:CART-1:abandoned:6h", "abandoned_after_hours": 6},
 		)
 
 	def test_business_event_signal_indexes_the_exact_workflow_email_message(self):
@@ -949,7 +951,7 @@ class TestAutomationEvents(IntegrationTestCase):
 		emit.assert_called_once()
 		self.assertEqual(emit.call_args.args[1:3], ("Customer", "CUSTOMER-1"))
 		self.assertEqual(emit.call_args.args[3]["abandoned_after_hours"], 24)
-		query = get_all.call_args.kwargs
+		query = next(call.kwargs for call in get_all.call_args_list if call.args == ("Quotation",))
 		self.assertEqual(query["order_by"], "modified desc, name desc")
 		self.assertEqual(query["filters"]["quotation_to"], "Customer")
 		self.assertEqual(query["filters"]["modified"][0], "between")

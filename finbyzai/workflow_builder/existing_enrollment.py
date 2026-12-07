@@ -121,6 +121,24 @@ def _name_pages(doctype: str, fields: list[str], user: str, record_names: list[s
 def _matching_rows(
 	doctype: str, condition, user: str, record_names: list[str] | None = None, budget: _ScanBudget | None = None
 ) -> set[str]:
+	if isinstance(condition, dict) and condition.get("operator") == "in_segment":
+		from finbyzreach.segment_service import workflow_condition_query
+
+		query = workflow_condition_query(condition.get("value"), doctype, user)
+		table = frappe.qb.DocType(doctype)
+		if record_names is not None:
+			query = query.where(table.name.isin(record_names))
+		matched, after = set(), None
+		while not budget or budget.take([]):
+			page = query.where(table.name > after) if after else query
+			rows = page.orderby(table.name).limit(PAGE_SIZE).run(as_dict=True)
+			if budget:
+				budget.take(rows)
+			matched.update(row.name for row in rows)
+			if len(rows) < PAGE_SIZE:
+				break
+			after = rows[-1].name
+		return matched
 	meta = frappe.get_meta(doctype)
 	fields = condition_fields(condition)
 	document_fields = sorted(field for field in fields if meta.has_field(field))

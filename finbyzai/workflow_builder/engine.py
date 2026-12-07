@@ -32,6 +32,7 @@ from .principal import (
 	check_execution_permission,
 	current_execution_user,
 	execution_principal,
+	preview_principal,
 	is_valid_execution_user,
 )
 from .registry import CONTACT_CHANNEL_FIELDS, assert_field_access, is_eligible_doctype, round_robin_assignment
@@ -492,6 +493,19 @@ def _snapshot_record(record, graph: dict, settings: dict) -> dict:
 			values[fieldname] = value
 	if child_snapshots:
 		values["__automation_child_records__"] = child_snapshots
+	stack = [graph, settings]
+	segment_matches = {}
+	while stack:
+		value = stack.pop()
+		if isinstance(value, dict):
+			if value.get("kind") == "predicate" and value.get("operator") == "in_segment":
+				segment_matches[str(value.get("value"))] = evaluate_expression(value, record)
+			else:
+				stack.extend(value.values())
+		elif isinstance(value, list):
+			stack.extend(value)
+	if segment_matches:
+		values["__automation_segment_matches__"] = segment_matches
 	return values
 
 
@@ -774,6 +788,8 @@ def enroll(
 	causation_id: str | None = None,
 	recursion_depth: int = 0,
 	skip_limits: tuple[str, ...] = (),
+	event_topic: str | None = None,
+	event_payload: dict | None = None,
 ) -> str | None:
 	if not workflow_runtime_allowed(workflow_name):
 		return None
@@ -803,7 +819,9 @@ def enroll(
 		)
 		return None
 	eligibility = settings.get("eligibility_condition") or _trigger_condition(graph)
-	if eligibility and not evaluate_expression(eligibility, record):
+	with preview_principal(version.execution_user):
+		eligible = evaluate_expression(eligibility, record)
+	if eligibility and not eligible:
 		record_enrollment_decision(
 			workflow=workflow.name, workflow_version=version.name, record_doctype=record_doctype,
 			record_name=record_name, source=source, occurrence_key=occurrence_key, decision="REJECTED",
@@ -822,7 +840,9 @@ def enroll(
 		)
 		return None
 	goal_condition = settings.get("goal_condition")
-	if goal_condition and evaluate_expression(goal_condition, record):
+	with preview_principal(version.execution_user):
+		goal_met = evaluate_expression(goal_condition, record) if goal_condition else False
+	if goal_met:
 		record_enrollment_decision(
 			workflow=workflow.name, workflow_version=version.name, record_doctype=record_doctype,
 			record_name=record_name, source=source, occurrence_key=occurrence_key, decision="GOAL_ALREADY_MET",
@@ -881,7 +901,20 @@ def enroll(
 		return None
 	if reenrollment not in {"NEVER", "AFTER_COMPLETION", "ALWAYS"}:
 		raise AutomationError(_("Published workflow has an invalid re-enrollment policy."))
-	snapshot = _snapshot_record(record, graph, settings) if read_mode == "ENROLLMENT_SNAPSHOT" else {}
+	from .commerce import event_context
+	try:
+		context = event_context(event_topic, event_payload, version.execution_user)
+	except frappe.PermissionError:
+		record_enrollment_decision(
+			workflow=workflow.name, workflow_version=version.name, record_doctype=record_doctype,
+			record_name=record_name, source=source, occurrence_key=occurrence_key, decision="REJECTED",
+			reason_code="EVENT_SOURCE_PERMISSION_DENIED", evidence={}, trace_id=trace_id,
+		)
+		return None
+	snapshot = {}
+	if read_mode == "ENROLLMENT_SNAPSHOT":
+		with preview_principal(version.execution_user):
+			snapshot = _snapshot_record(record, graph, settings)
 	run = frappe.get_doc(
 		{
 			"doctype": "Automation Run",
@@ -893,6 +926,7 @@ def enroll(
 			"source": source,
 			"read_mode": read_mode,
 			"enrollment_snapshot_json": json.dumps(snapshot, default=str) if snapshot else None,
+			"event_context_json": json.dumps(context, default=str) if context else None,
 			"status": "QUEUED",
 			"trace_id": trace_id,
 			"causation_id": causation_id,
@@ -1719,7 +1753,9 @@ def _hold_for_execution_window(run, token, node: dict, graph: dict, settings: di
 def _execute_node(run, token, node, record, value_record, outputs: dict[str, Any]) -> dict:
 	node_type = node["type"]
 	config = node.get("config") or {}
-	if node_type.startswith("trigger.") or node_type == "end.complete":
+	if node_type.startswith("trigger."):
+		return {"status": "COMPLETE", "output": parse_object(run.get("event_context_json") or "{}", "trigger event")}
+	if node_type == "end.complete":
 		return {"status": "COMPLETE", "output": {}}
 	if node_type == "condition.if_else":
 		if cint(node.get("type_version") or 1) >= 2:

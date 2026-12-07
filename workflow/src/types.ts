@@ -142,6 +142,7 @@ export interface ValidationIssue {
 }
 
 export interface WorkflowSummary {
+  permissions?: { write: boolean; share: boolean; delete: boolean; publish: boolean; operate: boolean }
   name: string
   title: string
 	folder?: string

@@ -14,6 +14,7 @@ from .constants import (
 	SUPPORTED_SCALAR_FIELD_TYPES,
 )
 from .errors import AutomationPermissionError
+from .commerce import OUTPUT_PATHS as COMMERCE_OUTPUT_PATHS, FILTER_FIELDS as COMMERCE_FILTER_FIELDS
 
 DOCTYPE_PERMISSION_TYPES = {"read", "write", "create", "delete"}
 
@@ -28,6 +29,8 @@ NODE_OUTPUT_PATHS = {
 	"action.agent_automation_input": ["previous", "chain_id"],
 	"action.agent_automation_note": ["comment", "cost", "model_calls"],
 	"action.ai_choice": ["choice", "confidence", "ai_call", "todo", "status", "error"],
+	"trigger.event": list(COMMERCE_OUTPUT_PATHS),
+	"trigger.any": list(COMMERCE_OUTPUT_PATHS),
 	"condition.if_else": ["matched", "selected_handle", "branch_name"],
 	"condition.random_split": ["selected_handle", "branch_name", "bucket"],
 	"condition.switch": ["value", "matched_handle"],
@@ -265,6 +268,7 @@ BUSINESS_EVENT_CATALOG = [
 		"category": "Commerce",
 		"description": "ERPNext created a Sales Order for the enrolled Customer.",
 		"filter_fields": [
+			*COMMERCE_FILTER_FIELDS,
 			{"fieldname": "source", "label": "Order source", "fieldtype": "Data"},
 			{"fieldname": "order_type", "label": "Order type", "fieldtype": "Data"},
 			{"fieldname": "sales_order", "label": "Sales Order", "fieldtype": "Link", "options": "Sales Order"},
@@ -276,6 +280,7 @@ BUSINESS_EVENT_CATALOG = [
 		"category": "Commerce",
 		"description": "A connected store marked a contact's order or cart as abandoned.",
 		"filter_fields": [
+			*COMMERCE_FILTER_FIELDS,
 			{"fieldname": "store_id", "label": "Store", "fieldtype": "Data"},
 			{"fieldname": "cart_id", "label": "Cart", "fieldtype": "Data"},
 			{"fieldname": "abandoned_after_hours", "label": "Idle threshold (hours)", "fieldtype": "Int"},
@@ -607,6 +612,10 @@ def round_robin_assignment(config: dict | None) -> dict:
 
 def require_capability(capability: str) -> None:
 	if not AUTOMATION_ROLES.get(capability, set()).intersection(frappe.get_roles()):
+		if capability == "builder" and frappe.db.exists("DocShare", {
+			"share_doctype": "Automation Workflow", "user": frappe.session.user, "write": 1,
+		}):
+			return
 		raise AutomationPermissionError(_("You do not have the required Automation {0} permission.").format(capability))
 
 
@@ -629,6 +638,8 @@ def require_deleter() -> None:
 def require_viewer() -> None:
 	allowed = AUTOMATION_ROLES["viewer"] | AUTOMATION_ROLES["builder"] | AUTOMATION_ROLES["operator"]
 	if not allowed.intersection(frappe.get_roles()):
+		if frappe.db.exists("DocShare", {"share_doctype": "Automation Workflow", "user": frappe.session.user, "read": 1}):
+			return
 		raise AutomationPermissionError(_("You do not have access to Automation workflows."))
 
 

@@ -10,6 +10,7 @@ from .configuration import automation_enabled
 from .errors import AutomationError
 from .events import signal_business_event
 from .schema import ABANDONED_CART_DEFAULT_HOURS, abandoned_cart_threshold_hours, event_trigger_entries
+from .commerce import order_values
 
 
 AIRCALL_LINK_DOCTYPES = {"Contact", "Lead", "Opportunity", "Customer"}
@@ -175,6 +176,7 @@ def capture_sales_order_created(doc, method=None) -> None:
 		frappe.log_error(title="Sales Order workflow source lookup failed", message=frappe.get_traceback())
 	payload = {
 		"event_id": f"sales-order:{doc.name}:created",
+		**order_values(doc),
 		"sales_order": doc.name,
 		"order_type": doc.get("order_type"),
 		"source": "Customer Portal" if portal_order else "ERPNext",
@@ -785,17 +787,23 @@ def capture_abandoned_shopping_carts() -> int:
 					"quotation_to": "Customer",
 					"modified": ["between", [window_start, cutoff]],
 				},
-				fields=["name", "quotation_to", "party_name", "contact_person", "modified"],
+				fields=["name", "quotation_to", "party_name", "contact_person", "modified", "grand_total", "currency", "total_qty"],
 				order_by="modified desc, name desc",
 				start=start,
 				limit=page_size,
 			)
+			cart_names = [row.name for row in rows if row.quotation_to == "Customer" and row.party_name]
+			items_by_cart = {}
+			if cart_names:
+				for item in frappe.get_all("Quotation Item", filters={"parent": ["in", cart_names], "parenttype": "Quotation", "parentfield": "items"}, fields=["parent", "item_code", "qty"], limit_page_length=0):
+					items_by_cart.setdefault(item.get("parent"), []).append(item)
 			for row in rows:
 				if frappe.db.exists("Sales Order Item", {"prevdoc_docname": row.name}):
 					continue
 				legacy_default = threshold_hours == ABANDONED_CART_DEFAULT_HOURS
 				payload = {
 					"event_id": f"shopping-cart:{row.name}:abandoned" if legacy_default else f"shopping-cart:{row.name}:abandoned:{threshold_hours}h",
+					**order_values(frappe._dict(row, items=items_by_cart.get(row.name, []))),
 					"store_id": "ERPNext Shopping Cart",
 					"cart_id": row.name,
 					"abandoned_after_hours": threshold_hours,
