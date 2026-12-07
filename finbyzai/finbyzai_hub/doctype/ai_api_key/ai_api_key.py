@@ -23,6 +23,7 @@ class AIAPIKey(Document):
 			frappe.throw(_("The key cannot be changed. Make a new key, or use Rotate Secret."))
 		self.check_origins()
 		self.check_public()
+		self.check_who_sets_owner()
 		self.check_owner_rights()
 
 	def on_update(self):
@@ -52,6 +53,26 @@ class AIAPIKey(Document):
 		if not (self.allowed_origins or "").strip():
 			frappe.throw(_("A public key needs at least one allowed origin."))
 
+	def check_who_sets_owner(self):
+		"""Calls run as the owner, so nobody may make a key that gives them more than their own rights."""
+		if self.owner_user == "Guest":
+			frappe.throw(_("A key cannot be owned by Guest."))
+		# Anyone who may write keys can still switch off a key of another user.
+		switching_off = not (self.is_new() or self.enabled or self.has_value_changed("owner_user"))
+		if not switching_off:
+			self.require_right_to_act_as_owner()
+
+	def require_right_to_act_as_owner(self):
+		user = frappe.session.user
+		if self.owner_user == user:
+			return
+		if self.owner_user != "Administrator" and "System Manager" in frappe.get_roles(user):
+			return
+		frappe.throw(
+			_("You cannot make or change a key that runs as {0}. Set yourself as the owner.").format(self.owner_user),
+			frappe.PermissionError,
+		)
+
 	def check_owner_rights(self):
 		"""A key only narrows its owner's rights: the owner must be able to read everything listed."""
 		for row in self.allowed_agents:
@@ -75,6 +96,7 @@ class AIAPIKey(Document):
 		from finbyzai.hub import api_keys
 
 		self.check_permission("write")
+		self.require_right_to_act_as_owner()
 		if self.key_type != "Secret":
 			frappe.throw(_("A public key has no secret."))
 		_key_id, secret, secret_hash = api_keys.new_credentials("Secret")

@@ -134,6 +134,27 @@ class TestKeys(ApiTestCase):
 		self.call_as(new)
 		self.assertEqual(api_keys.authenticate("chat").key.name, key.name)
 
+	def test_a_manager_cannot_make_or_take_a_key_that_runs_as_someone_else(self):
+		manager = "api-key-manager@example.com"
+		_user(manager, ["FinByzAI Manager", "Flow User"])
+		others, _full = self.key()
+		frappe.set_user(manager)
+		for owner in ("Administrator", OWNER, "Guest"):
+			with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):
+				self.key(label=f"for {owner}", owner_user=owner)
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc("AI API Key", others.name).rotate_secret()
+		doc = frappe.get_doc("AI API Key", others.name)
+		doc.label = "Renamed"
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+
+		own, _full = self.key(label="own", owner_user=manager)
+		self.assertTrue(own.rotate_secret())
+		revoked = frappe.get_doc("AI API Key", others.name)
+		revoked.enabled = 0
+		revoked.save()
+
 	def test_a_public_key_has_no_secret_and_one_agent(self):
 		key, full = self.public_key()
 		self.assertNotIn(".", full)

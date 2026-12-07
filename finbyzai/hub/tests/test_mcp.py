@@ -275,6 +275,17 @@ class TestMCPOAuth(MCPTestCase):
 		self.assertEqual(len(self.fake.token_requests), 2)
 
 
+class TestMCPOAuthCallbackPage(IntegrationTestCase):
+	def test_the_error_from_the_url_is_escaped(self):
+		from frappe.website.serve import get_response_content
+
+		payload = "<img src=x onerror=alert(1)>"
+		with patch.object(frappe.local, "form_dict", frappe._dict(error="denied", error_description=payload)):
+			html = get_response_content("mcp_oauth_callback")
+		self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
+		self.assertNotIn(payload, html)
+
+
 class TestMCPWorkflowStep(MCPTestCase):
 	def test_step_calls_the_tool_as_run_as_user(self):
 		fake = self.use(FakeMCP())

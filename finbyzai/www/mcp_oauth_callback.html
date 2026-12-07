@@ -3,6 +3,6 @@
 {% block page_content %}
 <div class="container my-5">
 	<h3>{{ _("Signed in") if ok else _("Sign-in failed") }}</h3>
-	<p>{{ message }}</p>
+	<p>{{ message | e }}</p>
 </div>
 {% endblock %}
