@@ -16,7 +16,7 @@ on_session_creation = "finbyzai.workflow_builder.integrations.capture_customer_p
 # include js, css files in header of desk.html
 # app_include_css = "/assets/finbyzai/css/finbyzai.css"
 # app_include_js = "/assets/finbyzai/js/finbyzai.js"
-app_include_js = ["/assets/finbyzai/js/agent_automation_buttons.js"]
+app_include_js = ["agent_automation_buttons.bundle.js"]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/finbyzai/css/finbyzai.css"
