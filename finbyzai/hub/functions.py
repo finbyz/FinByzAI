@@ -144,7 +144,7 @@ class FunctionCall:
 	def _image(self, prompt: str) -> dict[str, Any]:
 		import litellm
 
-		response = self._with_models(lambda kwargs: litellm.image_generation(prompt=prompt, timeout=self._timeout(), **kwargs))
+		response = self._with_models(lambda kwargs: litellm.image_generation(prompt=prompt, timeout=self._timeout(), drop_params=True, **kwargs))
 		data = response.data[0] if response.data else None
 		output = getattr(data, "url", None) or getattr(data, "b64_json", None)
 		return self._result(output, None)
@@ -153,7 +153,7 @@ class FunctionCall:
 		import litellm
 
 		text = self.inputs.get("text") or self.inputs.get("input") or ""
-		response = self._with_models(lambda kwargs: litellm.embedding(input=[text], timeout=self._timeout(), **kwargs))
+		response = self._with_models(lambda kwargs: litellm.embedding(input=[text], timeout=self._timeout(), drop_params=True, **kwargs))
 		return self._result(response.data[0]["embedding"], None)
 
 	# --- calls ------------------------------------------------------------------
@@ -161,7 +161,9 @@ class FunctionCall:
 	def _complete(self, messages: list[dict]) -> str:
 		import litellm
 
-		params: dict[str, Any] = {"messages": messages, "timeout": self._timeout()}
+		# drop_params: like the old engine (ChatLiteLLM), drop settings a model refuses, e.g. Claude 5.5 accepts
+		# only temperature 1, so a converted agent's 0.7 is dropped instead of failing the call
+		params: dict[str, Any] = {"messages": messages, "timeout": self._timeout(), "drop_params": True}
 		if self.fn.temperature is not None:  # 0 is a real setting (converted agents at 0)
 			params["temperature"] = flt(self.fn.temperature)
 		if cint(self.fn.max_tokens):

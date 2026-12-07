@@ -347,7 +347,7 @@ def test_model(model: str) -> dict:
 	kwargs = flow_bridge.litellm_kwargs(model)
 	started = time.monotonic()
 	try:
-		response = litellm.completion(**kwargs, messages=[{"role": "user", "content": "Reply with the word OK."}], max_tokens=16)
+		response = litellm.completion(**kwargs, messages=[{"role": "user", "content": "Reply with the word OK."}], max_tokens=16, drop_params=True)
 	except Exception as exc:
 		ledger.log_call(source="Other", model=kwargs.get("model"), engine="finbyzai", status="Failed", error=str(exc), purpose="main")
 		return {"ok": False, "error": str(exc)[:300]}
