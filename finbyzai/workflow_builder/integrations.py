@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import frappe
 from frappe import _
@@ -183,6 +184,20 @@ def capture_sales_order_created(doc, method=None) -> None:
 		"quotation": quotation_names[0] if len(quotation_names) == 1 else None,
 	}
 	_signal("commerce.order.created", "Customer", doc.get("customer"), payload, payload["event_id"])
+
+
+# An out-of-office message is not a person's reply and must not end a workflow (WF-38, EM-33).
+# The Communication keeps no headers, so it is recognised by the subject prefix mail programs add.
+_AUTO_REPLY_SUBJECT = re.compile(
+	r"^\s*(?:(?:re|aw|wg|tr|fwd?)\s*:\s*)*(?:out of (?:the )?office|automatic reply|auto[- ]?reply|autoreply|"
+	r"automatische antwort|abwesenheit(?:snotiz)?|r[ée]ponse automatique|absence du bureau|"
+	r"risposta automatica|fuori sede)",
+	re.IGNORECASE,
+)
+
+
+def _is_auto_reply(subject) -> bool:
+	return bool(_AUTO_REPLY_SUBJECT.match(str(subject or "")))
 
 
 def capture_customer_portal_login(login_manager=None) -> None:
@@ -417,7 +432,11 @@ def capture_communication_event(doc, method=None) -> None:
 	if not doc.get("reference_doctype") or not doc.get("reference_name"):
 		return
 	previous = doc.get_doc_before_save()
-	if doc.get("sent_or_received") == "Received" and not (previous and previous.get("sent_or_received") == "Received"):
+	if (
+		doc.get("sent_or_received") == "Received"
+		and not (previous and previous.get("sent_or_received") == "Received")
+		and not _is_auto_reply(doc.get("subject"))
+	):
 		payload = {
 			"event_id": f"communication:{doc.name}:received",
 			"communication": doc.name,

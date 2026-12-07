@@ -618,6 +618,24 @@ class TestAutomationEvents(IntegrationTestCase):
 		self.assertEqual([call.args[0] for call in emit.call_args_list], ["communication.responded", "email.clicked"])
 		self.assertEqual(emit.call_args_list[1].args[3]["email_queue"], "EMAIL-QUEUE-1")
 
+	def test_an_out_of_office_answer_is_not_a_reply(self):
+		doc = frappe._dict(
+			doctype="Communication",
+			name="COMM-OOO",
+			reference_doctype="Lead",
+			reference_name="LEAD-1",
+			sent_or_received="Received",
+			communication_medium="Email",
+			sender="person@example.com",
+			delivery_status="",
+			message_id="auto-1",
+			subject="Automatische Antwort: Nurture",
+		)
+		doc.get_doc_before_save = lambda: None
+		with patch.object(integrations.frappe.db, "get_value", return_value=None), patch.object(integrations, "_signal") as emit:
+			integrations.capture_communication_event(doc)
+		emit.assert_not_called()
+
 	def test_communication_adapter_emits_hard_and_soft_bounce_transitions(self):
 		for delivery_status, expected_topic in (
 			("Bounced", "email.hard_bounced"),
