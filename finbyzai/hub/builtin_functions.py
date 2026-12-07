@@ -139,7 +139,7 @@ def functions() -> list[dict[str, Any]]:
 			"kind": "Extract",
 			"prompt": "job_skills_extractor",
 			"description": "Skills from a Job Opening. Replaces the Job Skills Extractor agent.",
-			"models": ["openrouter/google/gemini-3.1-flash-lite", "anthropic/claude-haiku-5-5"],
+			"models": ["anthropic/claude-haiku-5-5", "openrouter/google/gemini-3.1-flash-lite"],
 			"output_schema": {
 				"type": "object",
 				"properties": {"skills": {"type": "array", "items": {"type": "string"}}},
@@ -152,7 +152,7 @@ def functions() -> list[dict[str, Any]]:
 			"kind": "JSON",
 			"prompt": "faq_generator",
 			"description": "FAQs for a published web page. Replaces the FAQs Agent.",
-			"models": ["openai/gpt-4.1-mini", "anthropic/claude-haiku-5-5"],
+			"models": ["anthropic/claude-haiku-5-5", "openai/gpt-4.1-mini"],
 			"prepare_inputs": "finbyzai.hub.builtin_functions.add_page_text",
 			"output_schema": {
 				"type": "object",
@@ -176,7 +176,7 @@ def functions() -> list[dict[str, Any]]:
 			"kind": "JSON",
 			"prompt": "meeting_mom",
 			"description": "Minutes of Meeting with action items. Replaces the Meeting MOM Generation Agent.",
-			"models": ["openrouter/deepseek/deepseek-v4-flash-0731", "anthropic/claude-sonnet-5-5"],
+			"models": ["anthropic/claude-sonnet-5-5", "openrouter/deepseek/deepseek-v4-flash-0731"],
 			"output_schema": {
 				"type": "object",
 				"properties": {

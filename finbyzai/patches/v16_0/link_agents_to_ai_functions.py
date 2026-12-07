@@ -1,11 +1,10 @@
 import frappe
 
 # one-shot agents that now run as hub AI Functions (TASK41807)
-CONVERTED = {
-	"Job Skills Extractor": "job_skills_extractor",
-	"FAQs Agent": "faq_generator",
-	"Meeting MOM Generation Agent": "meeting_mom",
-}
+# Empty on purpose (8 Dec 2026): linking a live agent to a shipped function replaced the site's own
+# prompt and switched its model (MOM transcripts would have gone to DeepSeek). convert_existing()
+# converts these agents from the site's own record instead, keeping prompt and model.
+CONVERTED: dict[str, str] = {}
 
 
 def execute():

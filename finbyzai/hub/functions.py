@@ -162,7 +162,7 @@ class FunctionCall:
 		import litellm
 
 		params: dict[str, Any] = {"messages": messages, "timeout": self._timeout()}
-		if self.fn.temperature:
+		if self.fn.temperature is not None:  # 0 is a real setting (converted agents at 0)
 			params["temperature"] = flt(self.fn.temperature)
 		if cint(self.fn.max_tokens):
 			params["max_tokens"] = cint(self.fn.max_tokens)
@@ -313,10 +313,29 @@ def _in_web_request() -> bool:
 	return bool(getattr(frappe.local, "request", None))
 
 
-def as_attributes(value: Any) -> Any:
-	"""Dicts become frappe._dict all the way down, for callers that read `result.faqs[0].question`."""
+class AttrDict(frappe._dict):
+	"""A frappe._dict that also answers model_dump() and dict(), like the pydantic results the old
+	engine returned (callers test hasattr(result, "model_dump") and call it)."""
+
+	def model_dump(self, *args, **kwargs) -> dict:
+		return _plain(self)
+
+	def dict(self, *args, **kwargs) -> dict:  # noqa: A003
+		return _plain(self)
+
+
+def _plain(value: Any) -> Any:
 	if isinstance(value, dict):
-		return frappe._dict({key: as_attributes(item) for key, item in value.items()})
+		return {key: _plain(item) for key, item in value.items()}
+	if isinstance(value, list):
+		return [_plain(item) for item in value]
+	return value
+
+
+def as_attributes(value: Any) -> Any:
+	"""Dicts become AttrDict all the way down, for callers that read `result.faqs[0].question`."""
+	if isinstance(value, dict):
+		return AttrDict({key: as_attributes(item) for key, item in value.items()})
 	if isinstance(value, list):
 		return [as_attributes(item) for item in value]
 	return value

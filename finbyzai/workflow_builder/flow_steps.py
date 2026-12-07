@@ -203,6 +203,7 @@ def expire_flow_waits(limit: int = 100) -> int:
 		"Automation Effect Ledger",
 		filters={"status": "STARTED", "result_json": ["like", f'%"kind": "{FLOW_KIND}"%']},
 		fields=["name", "result_json"],
+		order_by="creation asc",
 		limit=limit,
 	)
 	expired = 0

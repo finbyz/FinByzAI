@@ -16,9 +16,12 @@ def after_migrate() -> None:
 	engines.sync()  # first: functions and prompts of an engine that needs a newer hub are skipped
 	registry.sync()
 	# after fixtures: another app's fixtures may ship these agents without the link
-	from finbyzai.patches.v16_0.link_agents_to_ai_functions import link_agents
+	try:
+		from finbyzai.patches.v16_0.link_agents_to_ai_functions import link_agents
 
-	link_agents()
-	from finbyzai.hub.agent_conversion import relink_converted
+		link_agents()
+		from finbyzai.hub.agent_conversion import relink_converted
 
-	relink_converted()
+		relink_converted()
+	except Exception:
+		frappe.log_error(title="FinByzAI hub after_migrate: agent links")
