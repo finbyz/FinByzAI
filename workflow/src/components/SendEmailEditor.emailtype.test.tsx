@@ -53,4 +53,16 @@ describe('email type on a workflow email step', () => {
 		expect(screen.queryByTestId('email-type-missing')).toBeNull()
 		expect(screen.queryByTestId('email-type-from-template')).toBeNull()
 	})
+
+	it('tells that a quick email can only be Transactional', async () => {
+		mocks.call.mockResolvedValue(null)
+		editor({ content_mode: 'inline', subscription_topic: 'Transactional' })
+		expect(screen.getByTestId('quick-email-transactional')).toHaveTextContent('can only be Transactional')
+	})
+
+	it('does not show the quick email note for a saved email', async () => {
+		mocks.call.mockResolvedValue(null)
+		editor({ content_mode: 'template', email_template: 'Lead welcome', subscription_topic: 'Newsletter' })
+		expect(screen.queryByTestId('quick-email-transactional')).toBeNull()
+	})
 })
