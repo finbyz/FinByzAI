@@ -80,21 +80,27 @@ class TestAutomationAuthoring(IntegrationTestCase):
 	def test_workflow_search_and_pagination_contract(self):
 		rows = [frappe._dict(name="WF-1"), frappe._dict(name="WF-2")]
 		counts = [frappe._dict(status="ACTIVE", count=1), frappe._dict(status="DRAFT", count=1)]
-		with patch.object(frappe, "get_list", side_effect=[rows, counts]) as get_list:
+		# get_all is the query for the shares of the visible rows (WF-10), so it must not use the get_list mock.
+		with patch.object(frappe, "get_list", side_effect=[rows, counts]) as get_list, \
+			patch.object(frappe, "get_all", return_value=[]):
 			result = list_workflow_records(start=0, page_length=1, search="invoice")
 
-		self.assertEqual(result["rows"], [{"name": "WF-1", "trigger_type": None}])
+		self.assertEqual([row["name"] for row in result["rows"]], ["WF-1"])
+		self.assertIsNone(result["rows"][0]["trigger_type"])
+		self.assertIn("permissions", result["rows"][0])
 		self.assertTrue(result["has_more"])
 		self.assertEqual(result["total_count"], 2)
 		self.assertEqual(result["status_counts"], {"ACTIVE": 1, "PAUSED": 0})
 		kwargs = get_list.call_args_list[0].kwargs
 		self.assertEqual(kwargs["limit"], 2)
+		self.assertEqual(kwargs["or_filters"]["name"], ["like", "%invoice%"])
 		self.assertEqual(kwargs["or_filters"]["title"], ["like", "%invoice%"])
 		self.assertEqual(kwargs["or_filters"]["folder"], ["like", "%invoice%"])
 		self.assertEqual(kwargs["or_filters"]["primary_doctype"], ["like", "%invoice%"])
 		self.assertEqual(get_list.call_count, 2)
 		self.assertEqual(get_list.call_args_list[1].kwargs["group_by"], "status")
-		with patch.object(frappe, "get_list", side_effect=[[], []]) as unfiled_list:
+		with patch.object(frappe, "get_list", side_effect=[[], []]) as unfiled_list, \
+			patch.object(frappe, "get_all", return_value=[]):
 			list_workflow_records(folder="")
 		self.assertEqual(unfiled_list.call_args_list[0].kwargs["filters"]["folder"], ["is", "not set"])
 
@@ -145,13 +151,16 @@ class TestAutomationAuthoring(IntegrationTestCase):
 				"get_list",
 				side_effect=[rows, [frappe._dict(status="ACTIVE", count=20)]],
 			),
-			patch.object(frappe, "get_all", return_value=versions) as get_all,
+			# One query for the 20 published graphs, one for the shares of the 20 rows (WF-10): no query per row.
+			patch.object(frappe, "get_all", side_effect=[versions, []]) as get_all,
 		):
 			result = list_workflow_records(page_length=20)
 
 		self.assertEqual(len(result["rows"]), 20)
 		self.assertEqual({row.trigger_type for row in result["rows"]}, {"trigger.record_created"})
-		get_all.assert_called_once()
+		self.assertEqual(get_all.call_count, 2)
+		self.assertEqual(get_all.call_args_list[0].args[0], "Automation Workflow Version")
+		self.assertEqual(get_all.call_args_list[1].args[0], "DocShare")
 
 	def test_create_record_requires_mandatory_fields_without_defaults(self):
 		graph = empty_graph("Lead")
@@ -169,11 +178,12 @@ class TestAutomationAuthoring(IntegrationTestCase):
 		self.assertTrue(any("Items" in issue["message"] for issue in unsupported))
 
 	def test_update_record_blocks_clearing_a_mandatory_frappe_field(self):
+		# Customer name is required and writable. Lead status is required too, but Megasol makes it read-only.
 		for assignment in (
-			{"field": "status", "operation": "clear"},
-			{"field": "status", "operation": "set", "value": {"kind": "literal", "value": ""}},
+			{"field": "customer_name", "operation": "clear"},
+			{"field": "customer_name", "operation": "set", "value": {"kind": "literal", "value": ""}},
 		):
-			graph = empty_graph("Lead")
+			graph = empty_graph("Customer")
 			graph["nodes"].append({
 				"id": "update",
 				"type": "action.update_record",

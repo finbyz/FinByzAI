@@ -289,6 +289,16 @@ def repair_email_queue_communication(queue_name: str) -> str | None:
 	return communication_name
 
 
+def _email_link_language(content: dict, record) -> str:
+	"""Language for the unsubscribe and preference-center links of one workflow email."""
+	template = content.get("email_template")
+	if template and frappe.db.has_column("Email Template", "custom_language"):
+		language = frappe.db.get_value("Email Template", template, "custom_language")
+		if language:
+			return language
+	return record.get("language") or "de"
+
+
 def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, test_recipient: str | None = None) -> dict:
 	"""Queue one workflow email. With test_recipient (WF-08) the message goes to that address only,
 	the subject starts with [TEST], and no Communication is written to the record's timeline.

@@ -200,9 +200,16 @@ class TestFetchStepForAI(IntegrationTestCase):
 		self.assertEqual(result, {"status": "COMPLETE", "output": {"value": None, "linked_name": None}})
 
 	def test_ai_test_fills_earlier_step_outputs_from_simulation(self):
-		order = frappe.db.get_value("Sales Order", {"customer": ["is", "set"]}, ["name", "customer"], as_dict=True)
+		# The fetched value must exist: an empty field is not passed to the prompt, so it would not render as text.
+		rows = frappe.db.sql(
+			"""select so.name, so.customer from `tabSales Order` so
+			join `tabCustomer` c on c.name = so.customer
+			where ifnull(c.customer_group, '') != '' limit 1""",
+			as_dict=True,
+		)
+		order = rows[0] if rows else None
 		if not order:
-			self.skipTest("No Sales Order with a customer on this site.")
+			self.skipTest("No Sales Order with a customer that has a customer group on this site.")
 		expected = frappe.db.get_value("Customer", order.customer, "customer_group")
 		prompt = f'Group {{{{ steps["{self.FETCH}"].value }}}} for {{{{ steps["{self.FETCH}"].linked_name }}}}'
 		graph = self._graph(prompt)

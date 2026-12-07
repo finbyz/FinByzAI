@@ -75,9 +75,9 @@ describe('SendEmailEditor', () => {
 
 		expect(await screen.findByText('Welcome {{ lead_name }}')).toBeInTheDocument()
 		expect(screen.queryByText(/Require current email consent/i)).not.toBeInTheDocument()
-		expect(screen.getByRole('combobox', { name: 'Reach subscription topic' })).toBeInTheDocument()
-		expect(screen.getByText(/Global Frappe and CRM opt-outs are always enforced/i)).toBeInTheDocument()
-		expect(screen.getByText(/Workflow emails do not alter Reach’s preference page/i)).toBeInTheDocument()
+		expect(screen.getByRole('combobox', { name: 'Email type' })).toBeInTheDocument()
+		expect(screen.getByText(/Transactional emails ignore marketing opt-outs/i)).toBeInTheDocument()
+		expect(screen.getByText(/Topics are preferences only/i)).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Open visual email builder' })).toHaveAttribute(
 			'href',
 			'/builder?template=Lead%20welcome',
@@ -106,7 +106,7 @@ describe('SendEmailEditor', () => {
 			true,
 		)
 
-		fireEvent.focus(screen.getByRole('combobox', { name: 'Reach subscription topic' }))
+		fireEvent.focus(screen.getByRole('combobox', { name: 'Email type' }))
 		fireEvent.click(await screen.findByRole('option', { name: /Product Updates/ }))
 		expect(update).toHaveBeenCalledWith(expect.objectContaining({ subscription_topic: 'Product Updates' }), 'subscription_topic')
 	})
@@ -137,13 +137,13 @@ describe('SendEmailEditor', () => {
 		)
 	})
 
-	it('offers Reach topic preferences only for Lead workflows', async () => {
+	it('offers the email type for every record type, and a quick email only Transactional', async () => {
 		const update = vi.fn()
 		render(
 			<SendEmailEditor
 				config={{
 					content_mode: 'inline',
-					subscription_topic: 'Product Updates',
+					subscription_topic: 'Transactional',
 				}}
 				workflowId="AUTO-WORKFLOW-1"
 				primaryDoctype="Customer"
@@ -155,13 +155,14 @@ describe('SendEmailEditor', () => {
 			/>,
 		)
 
-		expect(screen.queryByRole('combobox', { name: 'Reach subscription topic' })).not.toBeInTheDocument()
-		expect(screen.getByText(/unsubscribe link globally opts out this recipient/i)).toBeInTheDocument()
-		expect(screen.getByText(/FinbyzReach topics are Lead-only/i)).toBeInTheDocument()
-		expect(mocks.searchLink).not.toHaveBeenCalledWith('Subscription Topic', expect.anything(), expect.anything())
-		await waitFor(() => expect(update).toHaveBeenCalledWith(
-			expect.not.objectContaining({ subscription_topic: expect.anything() }),
-			'subscription_topic:remove-inapplicable',
+		expect(screen.getByRole('combobox', { name: 'Email type' })).toBeInTheDocument()
+		expect(screen.getByTestId('quick-email-transactional')).toHaveTextContent(/can only be Transactional/i)
+		fireEvent.focus(screen.getByRole('combobox', { name: 'Email type' }))
+		await waitFor(() => expect(mocks.searchLink).toHaveBeenCalledWith(
+			'Subscription Topic',
+			expect.anything(),
+			expect.objectContaining({ filters: { disabled: 0, name: 'Transactional' } }),
 		))
+		expect(update).not.toHaveBeenCalledWith(expect.anything(), 'subscription_topic:remove-inapplicable')
 	})
 })

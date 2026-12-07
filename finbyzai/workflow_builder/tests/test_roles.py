@@ -1,4 +1,4 @@
-from unittest import TestCase
+from frappe.tests import IntegrationTestCase
 from unittest.mock import patch
 
 import frappe
@@ -8,7 +8,7 @@ from finbyzai.workflow_builder.constants import AUTOMATION_ROLES
 from finbyzai.workflow_builder.errors import AutomationPermissionError
 
 
-class AutomationRoleTests(TestCase):
+class AutomationRoleTests(IntegrationTestCase):
 	def _roles(self, *roles):
 		return patch.object(frappe, "get_roles", return_value=list(roles))
 

@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -236,9 +237,11 @@ class TestAutomationSchema(IntegrationTestCase):
 			{"id": "edge-1", "source": "trigger-1", "source_handle": "default", "target": "check-email"},
 			{"id": "edge-2", "source": "check-email", "source_handle": "default", "target": "branch"},
 		]
-		result = simulate_graph(graph, frappe._dict(doctype="Lead", name="LEAD-SIMULATION", email_id="valid@example.com"))
+		# example.com publishes a null MX record, so the domain check is replaced to keep the test off the network.
+		with patch("finbyzai.workflow_builder.engine._email_check_reason", return_value=None):
+			result = simulate_graph(graph, frappe._dict(doctype="Lead", name="LEAD-SIMULATION", email_id="valid@example.com"))
 		check, branch = result["path"][1:]
-		self.assertEqual(check["output"], {"email": "valid@example.com", "valid": True, "reason": None})
+		self.assertEqual(check["output"], {"email": "valid@example.com", "valid": True, "reason": None, "mailbox": "not_checked"})
 		self.assertEqual(branch["output"]["selected_handle"], "valid")
 
 	def test_transfer_patch_covers_every_workflow_doctype(self):

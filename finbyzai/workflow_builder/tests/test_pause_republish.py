@@ -1,6 +1,6 @@
 """WF-06 / WF-07: editing pauses an active workflow; records continue on the new version."""
 import json
-from unittest import TestCase
+from frappe.tests import IntegrationTestCase
 from unittest.mock import patch
 
 import frappe
@@ -17,7 +17,7 @@ NEW_COMPATIBLE = version(("t", "trigger.manual"), ("mail", "action.send_email"),
 NEW_WITHOUT_WAIT = version(("t", "trigger.manual"), ("mail", "action.send_email"))
 
 
-class MoveRunsTest(TestCase):
+class MoveRunsTest(IntegrationTestCase):
 	def _move(self, new_version_doc, token_nodes):
 		docs = {"V-OLD": OLD, "V-NEW": new_version_doc}
 		runs = [frappe._dict(name="RUN-1", workflow_version="V-OLD", record_doctype="Lead", record_name="LEAD-1")]
@@ -45,7 +45,7 @@ class MoveRunsTest(TestCase):
 		self.assertEqual(enroll.call_args.kwargs["workflow_version"], "V-NEW")
 
 
-class PauseOnEditTest(TestCase):
+class PauseOnEditTest(IntegrationTestCase):
 	def setUp(self):
 		self.enterContext(patch.object(api.registry, "require_builder"))
 		self.enterContext(patch.object(api.registry, "require_viewer"))
@@ -81,7 +81,7 @@ def graph(x):
 	return json.dumps({"start_node_id": "t", "nodes": [{"id": "t", "type": "trigger.manual", "position": {"x": x, "y": 0}}], "edges": []})
 
 
-class DraftDiffersTest(TestCase):
+class DraftDiffersTest(IntegrationTestCase):
 	def _differs(self, draft_graph, draft_settings="{}"):
 		version_row = frappe._dict(graph_json=graph(0), settings_json="{}")
 		draft = frappe._dict(graph_json=draft_graph, settings_json=draft_settings)
@@ -95,7 +95,7 @@ class DraftDiffersTest(TestCase):
 		self.assertTrue(self._differs(graph(0), json.dumps({"reenrollment": "ALWAYS"})))
 
 
-class PublishTest(TestCase):
+class PublishTest(IntegrationTestCase):
 	def setUp(self):
 		self.enterContext(patch.object(api.registry, "require_publisher"))
 		self.enterContext(patch.object(api, "_envelope", return_value={"workflow_id": "AWF-1", "draft_revision": 2, "payload": {}}))
