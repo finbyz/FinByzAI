@@ -2853,14 +2853,9 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 			return
 
 		if isinstance(exc, AutomationUnknownCommitError):
-			ledger.status = "UNKNOWN_COMMIT"
-			ledger.result_json = json.dumps({"error": str(exc)}, default=str)
-			ledger.completed_at = now_datetime()
-			ledger.save(ignore_permissions=True)
-			if attempt:
-				attempt.status = "UNKNOWN_COMMIT"
-				attempt.completed_at = now_datetime()
-				attempt.save(ignore_permissions=True)
+			# Same bookkeeping as the stale sweeper, so the run shows why it waits and an
+			# incident and dead letter exist now, not only after 15 minutes.
+			_quarantine_unknown_commit(ledger, str(exc))
 			return
 
 		ledger.status = "FAILED"
@@ -2873,6 +2868,10 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 		return
 
 	attempt_name = attempt.name if attempt else None
+	if node["type"] not in ROLLBACK_SAFE_EXTERNAL_NODE_TYPES:
+		# The provider has the request. Keep its answer durable before the run is
+		# continued, so a failed finish can be retried instead of becoming UNKNOWN_COMMIT.
+		_persist_delivered_result(ledger.name, result)
 	try:
 		_record_external_success(run.name, token.name, ledger.name, attempt_name, graph, result)
 	except Exception as exc:
@@ -2892,6 +2891,10 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 		)
 		if not frappe.in_test:
 			frappe.db.commit()  # nosemgrep
+		if node["type"] not in ROLLBACK_SAFE_EXTERNAL_NODE_TYPES and _retry_delivered_finish(
+			run.name, token.name, ledger.name, attempt_name, graph, result
+		):
+			return
 		try:
 			_record_external_finalize_failure(ledger.name, token.name, attempt_name, node["type"], exc)
 		except Exception:
@@ -2908,6 +2911,92 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 
 
 EXTERNAL_FINALIZE_SAVEPOINT = "automation_external_finalize"
+
+
+DELIVERED_FINISH_RETRIES = 3
+
+
+def _persist_delivered_result(ledger_name: str, result: dict) -> None:
+	"""Store the provider result on the ledger and make it durable (still PROCESSING)."""
+	frappe.db.set_value(
+		"Automation Effect Ledger",
+		ledger_name,
+		"result_json",
+		json.dumps({"delivered": True, "result": result}, default=str),
+	)
+	if frappe.in_test:
+		# Tests own the wrapping transaction: move the rollback point past the write.
+		frappe.db.savepoint(EXTERNAL_FINALIZE_SAVEPOINT)
+	else:
+		frappe.db.commit()  # nosemgrep
+
+
+def _retry_delivered_finish(run_name, token_name, ledger_name, attempt_name, graph, result) -> bool:
+	"""Finish a run whose provider call is known to have happened. True when it worked."""
+	for _attempt in range(DELIVERED_FINISH_RETRIES):
+		try:
+			_record_external_success(run_name, token_name, ledger_name, attempt_name, graph, result)
+		except Exception:
+			if frappe.in_test:
+				frappe.db.rollback(save_point=EXTERNAL_FINALIZE_SAVEPOINT)
+			else:
+				frappe.db.rollback()
+			frappe.log_error(
+				title=_("Workflow step finish retry failed"),
+				reference_doctype="Automation Run",
+				reference_name=run_name,
+			)
+			continue
+		if not frappe.in_test:
+			frappe.db.commit()  # nosemgrep
+		return True
+	return False
+
+
+def _delivered_result(ledger) -> dict | None:
+	try:
+		data = json.loads(ledger.result_json or "{}") or {}
+	except (TypeError, ValueError):
+		return None
+	result = data.get("result") if isinstance(data, dict) and data.get("delivered") else None
+	return result if isinstance(result, dict) and result.get("status") else None
+
+
+def _finish_delivered_effect(ledger) -> bool:
+	"""Stale sweeper: the provider answered earlier; finish the run instead of quarantining it."""
+	result = _delivered_result(ledger)
+	if not result:
+		return False
+	token_name = frappe.db.get_value(
+		"Automation Run Token",
+		{
+			"run": ledger.run,
+			"node_id": ledger.node_id,
+			"status": "WAITING",
+			"output_json": ["like", f'%"{ledger.name}"%'],
+		},
+		"name",
+		order_by="creation desc",
+	)
+	run = frappe.db.get_value("Automation Run", ledger.run, ["workflow_version"], as_dict=True)
+	if not token_name or not run:
+		return False
+	graph = _graph(frappe.get_doc("Automation Workflow Version", run.workflow_version))
+	attempt_name = frappe.db.get_value(
+		"Automation Action Attempt", {"token": token_name}, "name", order_by="attempt_no desc"
+	)
+	frappe.db.savepoint("automation_delivered_finish")
+	try:
+		_record_external_success(ledger.run, token_name, ledger.name, attempt_name, graph, result)
+	except Exception:
+		frappe.db.rollback(save_point="automation_delivered_finish")
+		frappe.log_error(
+			title=_("Workflow step finish retry failed"),
+			reference_doctype="Automation Run",
+			reference_name=ledger.run,
+		)
+		return False
+	return True
 
 
 def _record_external_success(run_name, token_name, ledger_name, attempt_name, graph, result) -> None:
@@ -2966,7 +3055,13 @@ def _record_external_finalize_failure(ledger_name, token_name, attempt_name, nod
 	else:
 		# Without an attempt there is no failure path for the token, so the effect stays
 		# PROCESSING and stale recovery quarantines it with this reason instead of the run hanging.
-		ledger.result_json = json.dumps({"finalize_error": error})
+		try:
+			kept = json.loads(ledger.result_json or "{}")
+		except (TypeError, ValueError):
+			kept = {}
+		kept = kept if isinstance(kept, dict) else {}
+		# Keep a stored provider result so the sweeper can still finish the run.
+		ledger.result_json = json.dumps({**kept, "finalize_error": error}, default=str)
 		ledger.save(ignore_permissions=True)
 	token.error_message = error
 	token.save(ignore_permissions=True)
@@ -2975,6 +3070,72 @@ def _record_external_finalize_failure(ledger_name, token_name, attempt_name, nod
 		"EXTERNAL_EFFECT_FINALIZE_FAILED",
 		node_id=token.node_id,
 		payload={"effect": ledger.name, "error": error},
+	)
+
+
+def _quarantine_unknown_commit(ledger, message: str, extra: dict | None = None) -> None:
+	"""Mark an effect UNKNOWN_COMMIT and leave the operator the reason, run state and an incident."""
+	ledger.status = "UNKNOWN_COMMIT"
+	ledger.result_json = json.dumps({"error": message, **(extra or {})})
+	ledger.save(ignore_permissions=True)
+	token_name = frappe.db.get_value(
+		"Automation Run Token",
+		{
+			"run": ledger.run,
+			"node_id": ledger.node_id,
+			"status": "WAITING",
+			"output_json": ["like", f'%"{ledger.name}"%'],
+		},
+		"name",
+		order_by="creation desc",
+	)
+	attempts = 0
+	if token_name:
+		token = frappe.get_doc("Automation Run Token", token_name, for_update=True)
+		token.error_message = message
+		token.save(ignore_permissions=True)
+		attempt_name = frappe.db.get_value(
+			"Automation Action Attempt", {"token": token.name}, "name", order_by="attempt_no desc"
+		)
+		if attempt_name:
+			attempt = frappe.get_doc("Automation Action Attempt", attempt_name, for_update=True)
+			attempt.status = "UNKNOWN_COMMIT"
+			attempt.error_message = message
+			attempt.completed_at = now_datetime()
+			attempt.save(ignore_permissions=True)
+			attempts = cint(attempt.attempt_no)
+	workflow_name = None
+	run_name = None
+	if frappe.db.exists("Automation Run", ledger.run):
+		run = frappe.get_doc("Automation Run", ledger.run, for_update=True)
+		run_name = run.name
+		workflow_name = run.workflow if frappe.db.exists("Automation Workflow", run.workflow) else None
+		if run.status not in RUN_TERMINAL_STATUSES:
+			frappe.db.set_value(
+				"Automation Run",
+				run.name,
+				{
+					"status": "WAITING",
+					"error_code": "WF_UNKNOWN_COMMIT",
+					"error_message": message,
+				},
+				update_modified=False,
+			)
+			_append_event(
+				run.name,
+				"EXTERNAL_EFFECT_REQUIRES_RECONCILIATION",
+				node_id=ledger.node_id,
+				payload={"effect": ledger.name},
+			)
+	record_incident(
+		source_type="EXTERNAL",
+		source_name=ledger.name,
+		error_code="WF_UNKNOWN_COMMIT",
+		message=message,
+		workflow=workflow_name,
+		run=run_name,
+		node_id=ledger.node_id,
+		attempts=attempts,
 	)
 
 
@@ -3050,68 +3211,10 @@ def recover_stale_external_effects() -> int:
 			last_error = None
 		if last_error:
 			message = f"{message} {_('Last error: {0}').format(last_error)}"
-		ledger.status = "UNKNOWN_COMMIT"
-		ledger.result_json = json.dumps({"error": message, "recovered_stale_effect": True})
-		ledger.save(ignore_permissions=True)
-		token_name = frappe.db.get_value(
-			"Automation Run Token",
-			{
-				"run": ledger.run,
-				"node_id": ledger.node_id,
-				"status": "WAITING",
-				"output_json": ["like", f'%"{ledger.name}"%'],
-			},
-			"name",
-			order_by="creation desc",
-		)
-		attempts = 0
-		if token_name:
-			token = frappe.get_doc("Automation Run Token", token_name, for_update=True)
-			token.error_message = message
-			token.save(ignore_permissions=True)
-			attempt_name = frappe.db.get_value(
-				"Automation Action Attempt", {"token": token.name}, "name", order_by="attempt_no desc"
-			)
-			if attempt_name:
-				attempt = frappe.get_doc("Automation Action Attempt", attempt_name, for_update=True)
-				attempt.status = "UNKNOWN_COMMIT"
-				attempt.error_message = message
-				attempt.completed_at = now_datetime()
-				attempt.save(ignore_permissions=True)
-				attempts = cint(attempt.attempt_no)
-		workflow_name = None
-		run_name = None
-		if frappe.db.exists("Automation Run", ledger.run):
-			run = frappe.get_doc("Automation Run", ledger.run, for_update=True)
-			run_name = run.name
-			workflow_name = run.workflow if frappe.db.exists("Automation Workflow", run.workflow) else None
-			if run.status not in RUN_TERMINAL_STATUSES:
-				frappe.db.set_value(
-					"Automation Run",
-					run.name,
-					{
-						"status": "WAITING",
-						"error_code": "WF_UNKNOWN_COMMIT",
-						"error_message": message,
-					},
-					update_modified=False,
-				)
-				_append_event(
-					run.name,
-					"EXTERNAL_EFFECT_REQUIRES_RECONCILIATION",
-					node_id=ledger.node_id,
-					payload={"effect": ledger.name},
-				)
-		record_incident(
-			source_type="EXTERNAL",
-			source_name=ledger.name,
-			error_code="WF_UNKNOWN_COMMIT",
-			message=message,
-			workflow=workflow_name,
-			run=run_name,
-			node_id=ledger.node_id,
-			attempts=attempts,
-		)
+		if ledger.status == "PROCESSING" and _finish_delivered_effect(ledger):
+			recovered += 1
+			continue
+		_quarantine_unknown_commit(ledger, message, {"recovered_stale_effect": True})
 		recovered += 1
 	return recovered
 

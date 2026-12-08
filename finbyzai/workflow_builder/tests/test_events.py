@@ -1443,3 +1443,43 @@ class TestAutomationEvents(IntegrationTestCase):
 		)
 		self.assertEqual(events._recover_expired_leases(), 1)
 		self.assertEqual(frappe.db.get_value("Automation Outbox Event", event.name, "status"), "FAILED")
+
+
+class TestOutboxSubscriptionIsolation(IntegrationTestCase):
+	def _event(self):
+		return frappe._dict(
+			name="OUTBOX-ISO", event_id="evt-1", event_type="ON_UPDATE", object_doctype="Lead",
+			object_name="LEAD-ISO", trace_id="t", causation_id=None, recursion_depth=0, attempts=1,
+			changed_fields_json="[]", changed_values_json="{}", decision_json="{}",
+		)
+
+	def _run(self, side_effects):
+		subs = [frappe._dict(workflow=f"WF-{i}", workflow_version=f"V-{i}") for i in range(len(side_effects))]
+		with (
+			patch.object(frappe, "get_doc", return_value=frappe._dict(doctype="Lead", name="LEAD-ISO")),
+			patch.object(events, "_matching_subscriptions", return_value=subs),
+			patch.object(events, "reevaluate_active_run_policies", return_value=[]),
+			patch.object(events, "_process_subscription", side_effect=side_effects),
+			patch.object(events, "record_enrollment_decision") as decision,
+			patch.object(events, "record_incident") as incident,
+			patch.object(events, "_complete_event") as complete,
+			patch.object(frappe.db, "savepoint"),
+			patch.object(frappe.db, "rollback") as rollback,
+			patch.object(frappe.db, "release_savepoint"),
+		):
+			enrolled = events._process_event(self._event())
+		return enrolled, complete, decision, incident, rollback
+
+	def test_one_broken_subscription_does_not_drop_the_others(self):
+		enrolled, complete, decision, incident, rollback = self._run([KeyError("x"), 1])
+		self.assertEqual(enrolled, 1)
+		rollback.assert_called_once_with(save_point="automation_outbox_subscription")
+		decisions = complete.call_args.kwargs["decisions"]
+		self.assertEqual(decisions[0]["decision"], "FAILED")
+		self.assertEqual(decisions[0]["reason"], "KeyError")
+		self.assertEqual(decision.call_args.kwargs["reason_code"], "SUBSCRIPTION_ERROR")
+		self.assertEqual(incident.call_args.kwargs["workflow"], "WF-0")
+
+	def test_transient_error_still_retries_the_whole_event(self):
+		with self.assertRaises(AutomationTransientError):
+			self._run([AutomationTransientError("lock"), 1])

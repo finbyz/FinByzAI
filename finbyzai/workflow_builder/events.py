@@ -519,6 +519,132 @@ def process_claimed_outbox_event(event_name: str, lease_owner: str) -> int:
 	return _run_claimed_event(row, lease_owner)
 
 
+def _process_subscription(event, record, subscription, changed: set, decisions: list) -> int:
+	"""Evaluate one trigger subscription for an event. Returns 1 when a run was enrolled."""
+	workflow_state = frappe.db.get_value(
+		"Automation Workflow",
+		subscription.workflow,
+		["status", "active_version"],
+		as_dict=True,
+	)
+	if (
+		not workflow_state
+		or workflow_state.status != "ACTIVE"
+		or workflow_state.active_version != subscription.workflow_version
+	):
+		decisions.append(
+			{"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "STALE_SUBSCRIPTION"}
+		)
+		record_enrollment_decision(
+			workflow=subscription.workflow,
+			workflow_version=subscription.workflow_version,
+			record_doctype=event.object_doctype,
+			record_name=event.object_name,
+			source=event.event_type,
+			occurrence_key=event.event_id,
+			decision="REJECTED",
+			reason_code="STALE_SUBSCRIPTION",
+			evidence={"active_version": workflow_state.active_version if workflow_state else None},
+			trace_id=event.trace_id,
+		)
+		return 0
+	dependencies = set(_json_list(subscription.dependency_fields_json))
+	if event.event_type == "ON_UPDATE" and dependencies and not dependencies.intersection(changed):
+		decisions.append({"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "IRRELEVANT_FIELDS"})
+		record_enrollment_decision(
+			workflow=subscription.workflow, workflow_version=subscription.workflow_version,
+			record_doctype=event.object_doctype, record_name=event.object_name, source=event.event_type,
+			occurrence_key=event.event_id, decision="REJECTED", reason_code="IRRELEVANT_FIELDS",
+			evidence={"changed_fields": sorted(changed), "dependency_fields": sorted(dependencies)}, trace_id=event.trace_id,
+		)
+		return 0
+	config = _json_object(subscription.config_json)
+	watch_fields = {str(field) for field in config.get("watch_fields") or [] if field}
+	if event.event_type == "ON_UPDATE" and watch_fields and not watch_fields.intersection(changed):
+		decisions.append({"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "WATCHED_FIELDS_UNCHANGED"})
+		record_enrollment_decision(
+			workflow=subscription.workflow, workflow_version=subscription.workflow_version,
+			record_doctype=event.object_doctype, record_name=event.object_name, source=event.event_type,
+			occurrence_key=event.event_id, decision="REJECTED", reason_code="WATCHED_FIELDS_UNCHANGED",
+			evidence={"changed_fields": sorted(changed), "watch_fields": sorted(watch_fields)}, trace_id=event.trace_id,
+		)
+		return 0
+	if event.event_type == "ON_UPDATE" and not _value_change_matches(config.get("watch_values"), _json_object(event.changed_values_json)):
+		decisions.append({"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "VALUE_CHANGE_NOT_MATCHED"})
+		record_enrollment_decision(
+			workflow=subscription.workflow, workflow_version=subscription.workflow_version,
+			record_doctype=event.object_doctype, record_name=event.object_name, source=event.event_type,
+			occurrence_key=event.event_id, decision="REJECTED", reason_code="VALUE_CHANGE_NOT_MATCHED",
+			evidence={"watch_values": config.get("watch_values")}, trace_id=event.trace_id,
+		)
+		return 0
+	if not evaluate_expression(config.get("condition"), record):
+		decisions.append({"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "CONDITION_FALSE"})
+		record_enrollment_decision(
+			workflow=subscription.workflow, workflow_version=subscription.workflow_version,
+			record_doctype=event.object_doctype, record_name=event.object_name, source=event.event_type,
+			occurrence_key=event.event_id, decision="REJECTED", reason_code="TRIGGER_CONDITION_FALSE",
+			evidence={"condition_fields": sorted(condition_fields(config.get("condition"))), "changed_fields": sorted(changed)}, trace_id=event.trace_id,
+		)
+		return 0
+	if not all_triggers_satisfied(config, subscription.workflow, event.object_doctype, event.object_name):
+		decisions.append({"workflow": subscription.workflow, "decision": "WAITING", "reason": "WAITING_FOR_OTHER_TRIGGERS"})
+		return 0
+	run_name = enroll(
+		subscription.workflow,
+		event.object_doctype,
+		event.object_name,
+		source=event.event_type,
+		occurrence_key=event.event_id,
+		workflow_version=subscription.workflow_version,
+		require_active_version=True,
+		causation_id=event.causation_id or event.trace_id,
+		recursion_depth=cint(event.recursion_depth),
+	)
+	decisions.append({"workflow": subscription.workflow, "decision": "ENROLLED" if run_name else "SKIPPED", "reason": None if run_name else "DEDUPLICATION_OR_POLICY", "run": run_name})
+	return int(bool(run_name))
+
+
+def _record_subscription_failure(event, subscription, decisions: list, exc: Exception) -> None:
+	"""One broken subscription must not drop the event for every other workflow."""
+	import traceback
+
+	code = str(getattr(exc, "code", None) or type(exc).__name__)[:140]
+	message = (str(exc).replace("\n", " ")[:400] or type(exc).__name__)
+	message = f"{type(exc).__name__}: {message}"
+	frappe.logger(_LOGGER_NAME, allow_site=True).error(
+		"Outbox event %s: subscription %s failed: %s\n%s",
+		event.name, subscription.workflow, message, traceback.format_exc(),
+	)
+	decisions.append(
+		{"workflow": subscription.workflow, "decision": "FAILED", "reason": code, "error": message}
+	)
+	try:
+		record_enrollment_decision(
+			workflow=subscription.workflow,
+			workflow_version=subscription.workflow_version,
+			record_doctype=event.object_doctype,
+			record_name=event.object_name,
+			source=event.event_type,
+			occurrence_key=event.event_id,
+			decision="REJECTED",
+			reason_code="SUBSCRIPTION_ERROR",
+			evidence={"error_code": code, "error": message},
+			trace_id=event.trace_id,
+		)
+		record_incident(
+			source_type="OUTBOX",
+			source_name=event.name,
+			error_code=code,
+			message=message,
+			workflow=subscription.workflow,
+			attempts=cint(event.attempts),
+		)
+	except Exception:
+		frappe.logger(_LOGGER_NAME, allow_site=True).exception("Could not record subscription failure")
+
+
+
 def _process_event(event) -> int:
 	try:
 		record = frappe.get_doc(event.object_doctype, event.object_name)
@@ -595,88 +721,17 @@ def _process_event(event) -> int:
 	)
 	decisions = [*native_decisions, *({"kind": "RUN_POLICY", **row} for row in policy_results)]
 	for subscription in subscriptions:
-		workflow_state = frappe.db.get_value(
-			"Automation Workflow",
-			subscription.workflow,
-			["status", "active_version"],
-			as_dict=True,
-		)
-		if (
-			not workflow_state
-			or workflow_state.status != "ACTIVE"
-			or workflow_state.active_version != subscription.workflow_version
-		):
-			decisions.append(
-				{"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "STALE_SUBSCRIPTION"}
-			)
-			record_enrollment_decision(
-				workflow=subscription.workflow,
-				workflow_version=subscription.workflow_version,
-				record_doctype=event.object_doctype,
-				record_name=event.object_name,
-				source=event.event_type,
-				occurrence_key=event.event_id,
-				decision="REJECTED",
-				reason_code="STALE_SUBSCRIPTION",
-				evidence={"active_version": workflow_state.active_version if workflow_state else None},
-				trace_id=event.trace_id,
-			)
-			continue
-		dependencies = set(_json_list(subscription.dependency_fields_json))
-		if event.event_type == "ON_UPDATE" and dependencies and not dependencies.intersection(changed):
-			decisions.append({"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "IRRELEVANT_FIELDS"})
-			record_enrollment_decision(
-				workflow=subscription.workflow, workflow_version=subscription.workflow_version,
-				record_doctype=event.object_doctype, record_name=event.object_name, source=event.event_type,
-				occurrence_key=event.event_id, decision="REJECTED", reason_code="IRRELEVANT_FIELDS",
-				evidence={"changed_fields": sorted(changed), "dependency_fields": sorted(dependencies)}, trace_id=event.trace_id,
-			)
-			continue
-		config = _json_object(subscription.config_json)
-		watch_fields = {str(field) for field in config.get("watch_fields") or [] if field}
-		if event.event_type == "ON_UPDATE" and watch_fields and not watch_fields.intersection(changed):
-			decisions.append({"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "WATCHED_FIELDS_UNCHANGED"})
-			record_enrollment_decision(
-				workflow=subscription.workflow, workflow_version=subscription.workflow_version,
-				record_doctype=event.object_doctype, record_name=event.object_name, source=event.event_type,
-				occurrence_key=event.event_id, decision="REJECTED", reason_code="WATCHED_FIELDS_UNCHANGED",
-				evidence={"changed_fields": sorted(changed), "watch_fields": sorted(watch_fields)}, trace_id=event.trace_id,
-			)
-			continue
-		if event.event_type == "ON_UPDATE" and not _value_change_matches(config.get("watch_values"), _json_object(event.changed_values_json)):
-			decisions.append({"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "VALUE_CHANGE_NOT_MATCHED"})
-			record_enrollment_decision(
-				workflow=subscription.workflow, workflow_version=subscription.workflow_version,
-				record_doctype=event.object_doctype, record_name=event.object_name, source=event.event_type,
-				occurrence_key=event.event_id, decision="REJECTED", reason_code="VALUE_CHANGE_NOT_MATCHED",
-				evidence={"watch_values": config.get("watch_values")}, trace_id=event.trace_id,
-			)
-			continue
-		if not evaluate_expression(config.get("condition"), record):
-			decisions.append({"workflow": subscription.workflow, "decision": "SKIPPED", "reason": "CONDITION_FALSE"})
-			record_enrollment_decision(
-				workflow=subscription.workflow, workflow_version=subscription.workflow_version,
-				record_doctype=event.object_doctype, record_name=event.object_name, source=event.event_type,
-				occurrence_key=event.event_id, decision="REJECTED", reason_code="TRIGGER_CONDITION_FALSE",
-				evidence={"condition_fields": sorted(condition_fields(config.get("condition"))), "changed_fields": sorted(changed)}, trace_id=event.trace_id,
-			)
-			continue
-		if not all_triggers_satisfied(config, subscription.workflow, event.object_doctype, event.object_name):
-			decisions.append({"workflow": subscription.workflow, "decision": "WAITING", "reason": "WAITING_FOR_OTHER_TRIGGERS"})
-			continue
-		run_name = enroll(
-			subscription.workflow,
-			event.object_doctype,
-			event.object_name,
-			source=event.event_type,
-			occurrence_key=event.event_id,
-			workflow_version=subscription.workflow_version,
-			require_active_version=True,
-			causation_id=event.causation_id or event.trace_id,
-			recursion_depth=cint(event.recursion_depth),
-		)
-		enrolled += bool(run_name)
-		decisions.append({"workflow": subscription.workflow, "decision": "ENROLLED" if run_name else "SKIPPED", "reason": None if run_name else "DEDUPLICATION_OR_POLICY", "run": run_name})
+		save_point = "automation_outbox_subscription"
+		frappe.db.savepoint(save_point)
+		try:
+			enrolled += _process_subscription(event, record, subscription, changed, decisions)
+		except Exception as exc:
+			if _is_transient(exc):
+				raise
+			frappe.db.rollback(save_point=save_point)
+			_record_subscription_failure(event, subscription, decisions, exc)
+		else:
+			frappe.db.release_savepoint(save_point)
 	_complete_event(event.name, decisions=decisions)
 	return enrolled
 
@@ -738,13 +793,24 @@ def _recover_expired_leases(*, event_names: list[str] | None = None) -> int:
 		doc = frappe.get_doc("Automation Outbox Event", name, for_update=True)
 		if doc.status != "PROCESSING" or not doc.lease_until or doc.lease_until > now_datetime():
 			continue
-		doc.status = "FAILED"
+		exhausted = cint(doc.attempts) >= OUTBOX_MAX_ATTEMPTS
+		doc.status = "DEAD" if exhausted else "FAILED"
 		doc.available_at = now_datetime()
+		doc.processed_at = now_datetime() if exhausted else None
 		doc.lease_owner = None
 		doc.lease_until = None
 		doc.error_code = "LEASE_EXPIRED"
-		doc.error_message = "Worker lease expired; event recovered for retry."
+		doc.error_message = (
+			"Worker lease expired on every attempt; event stopped."
+			if exhausted
+			else "Worker lease expired; event recovered for retry."
+		)
 		doc.save(ignore_permissions=True)
+		if exhausted:
+			record_incident(
+				source_type="OUTBOX", source_name=doc.name, error_code="LEASE_EXPIRED",
+				message=doc.error_message, attempts=cint(doc.attempts),
+			)
 		recovered += 1
 	return recovered
 

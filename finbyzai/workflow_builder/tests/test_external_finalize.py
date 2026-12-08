@@ -184,12 +184,73 @@ class TestExternalFinalize(IntegrationTestCase):
 			add_to_date(now_datetime(), minutes=-60),
 			update_modified=False,
 		)
-		self.assertGreaterEqual(recover_stale_external_effects(), 1)
+		# The finish keeps failing, so the sweeper cannot complete it either.
+		with (
+			patch.object(engine, "_finish_or_continue", side_effect=frappe.QueryDeadlockError(LOCK_CONFLICT)),
+			patch.object(frappe, "log_error"),
+		):
+			self.assertGreaterEqual(recover_stale_external_effects(), 1)
 		self.assertEqual(frappe.db.get_value("Automation Effect Ledger", ledger_name, "status"), "UNKNOWN_COMMIT")
 		run = frappe.db.get_value("Automation Run", run_name, ["error_code", "error_message"], as_dict=True)
 		self.assertEqual(run.error_code, "WF_UNKNOWN_COMMIT")
 		self.assertIn("Last error:", run.error_message)
 		self.assertIn("Record has changed", run.error_message)
+
+	def test_delivered_provider_result_is_kept_and_the_finish_is_retried(self):
+		lead, run_name, token_name, ledger_name = self.email_run("Finalize retry")
+		real = engine._finish_or_continue
+		calls = {"n": 0}
+
+		def flaky(*args, **kwargs):
+			calls["n"] += 1
+			if calls["n"] == 1:
+				raise frappe.QueryDeadlockError(LOCK_CONFLICT)
+			return real(*args, **kwargs)
+
+		with (
+			self.fake_queue_email(lead),
+			patch.object(engine, "ROLLBACK_SAFE_EXTERNAL_NODE_TYPES", frozenset()),
+			patch.object(engine, "_finish_or_continue", side_effect=flaky),
+			patch.object(frappe, "log_error"),
+		):
+			engine.execute_external_effect(ledger_name, token_name)
+
+		self.assertEqual(calls["n"], 2)
+		self.assertEqual(frappe.db.get_value("Automation Effect Ledger", ledger_name, "status"), "COMPLETED")
+		self.assertEqual(frappe.db.get_value("Automation Run", run_name, "status"), "COMPLETED")
+
+	def test_sweeper_finishes_an_effect_whose_provider_result_was_kept(self):
+		lead, run_name, token_name, ledger_name = self.email_run("Finalize sweep")
+		with (
+			self.fake_queue_email(lead),
+			patch.object(engine, "ROLLBACK_SAFE_EXTERNAL_NODE_TYPES", frozenset()),
+			patch.object(engine, "_finish_or_continue", side_effect=frappe.QueryDeadlockError(LOCK_CONFLICT)),
+			patch.object(frappe, "log_error"),
+		):
+			engine.execute_external_effect(ledger_name, token_name)
+		self.assertEqual(frappe.db.get_value("Automation Effect Ledger", ledger_name, "status"), "PROCESSING")
+		frappe.db.set_value(
+			"Automation Effect Ledger", ledger_name, "modified",
+			add_to_date(now_datetime(), minutes=-60), update_modified=False,
+		)
+		self.assertGreaterEqual(recover_stale_external_effects(), 1)
+		self.assertEqual(frappe.db.get_value("Automation Effect Ledger", ledger_name, "status"), "COMPLETED")
+		self.assertNotEqual(frappe.db.get_value("Automation Run", run_name, "error_code"), "WF_UNKNOWN_COMMIT")
+
+	def test_direct_unknown_commit_leaves_the_run_reason_and_an_incident(self):
+		from finbyzai.workflow_builder.external import AutomationUnknownCommitError
+
+		lead, run_name, token_name, ledger_name = self.email_run("Finalize unknown")
+		with patch(
+			"finbyzai.workflow_builder.external.execute_external",
+			side_effect=AutomationUnknownCommitError("provider timed out after send"),
+		):
+			engine.execute_external_effect(ledger_name, token_name)
+		self.assertEqual(frappe.db.get_value("Automation Effect Ledger", ledger_name, "status"), "UNKNOWN_COMMIT")
+		run = frappe.db.get_value("Automation Run", run_name, ["error_code", "error_message"], as_dict=True)
+		self.assertEqual(run.error_code, "WF_UNKNOWN_COMMIT")
+		self.assertIn("timed out", run.error_message)
+		self.assertTrue(frappe.db.exists("Automation Incident", {"last_message": ["like", "%timed out%"]}))
 
 	def test_only_recent_dead_outbox_events_make_runtime_unhealthy(self):
 		frappe.db.delete("Automation Outbox Event", {"status": "DEAD"})
