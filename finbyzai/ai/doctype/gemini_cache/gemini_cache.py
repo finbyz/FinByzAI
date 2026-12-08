@@ -6,6 +6,7 @@ from frappe.model.document import Document
 from frappe.utils.file_manager import get_file_path
 from finbyzai.ai.doctype.gemini_cache.cache import create_gemini_cache,delete_cache
 from finbyzai.ai.generation import ProviderChatLiteLLM
+from finbyzai.permission_messages import check_doc_permission
 
 class GeminiCache(Document):
     @property 
@@ -23,6 +24,8 @@ class GeminiCache(Document):
     
     @frappe.whitelist()
     def update_cache(self):
+        # Core only checks Read for a doc method. This call is paid and rewrites the cache.
+        check_doc_permission(self, "write", action=frappe._("update the cache of"))
         files = self.get_files()
         model_name = self.llm.split('/',2)[1]
         provider = frappe.get_value("LLM", self.llm,'provider')

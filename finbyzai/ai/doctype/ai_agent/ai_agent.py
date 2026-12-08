@@ -3,6 +3,7 @@ from finbyzai.ai.agent.builtin_tools import BuiltinToolCompiler
 import frappe
 from frappe.model.document import Document
 import json
+from finbyzai.permission_messages import check_doc_permission
 
 
 class AIAgent(Document):
@@ -84,6 +85,8 @@ class AIAgent(Document):
         Returns:
             dict: Test result with response and metadata
         """
+        # Core only checks Read for a doc method. A test run costs LLM credit and saves a conversation.
+        check_doc_permission(self, "write", action=frappe._("test"))
         try:
             # Get the query from 'input' field
             query = kwargs.get('input', '').strip()

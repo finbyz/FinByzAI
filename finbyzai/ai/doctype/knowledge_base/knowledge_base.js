@@ -46,6 +46,11 @@ frappe.ui.form.on("Knowledge Base", {
 			);
 		}
 
+		// Every button below changes the knowledge base or starts paid processing, so it needs Write.
+		if (!frm.has_perm("write")) {
+			return;
+		}
+
 		// Simple one-click upload
 		frm.add_custom_button(__("Add Files"), () => {
 			upload_and_add_files(frm);

@@ -52,7 +52,8 @@ function applySchemaDefaults(schema, current = {}) {
 frappe.ui.form.on("AI Agent", {
     refresh(frm) {
         frm.trigger("generation_controls");
-        if (frm.doc.name) {
+        // A test run spends LLM credit and saves a conversation, so it needs Write.
+        if (frm.doc.name && frm.has_perm("write")) {
             frm.add_custom_button(__("Test Agent"), function() {
                 frm.trigger("show_test_dialog");
             });
@@ -95,7 +96,8 @@ frappe.ui.form.on("AI Agent", {
             const result = await frappe.db.get_value("Gemini Cache", frm.doc.gemini_cache, "llm");
             model = result.message?.llm;
         }
-        if (!model || frm.doc.agent_type === "Image Generation Agent") {
+        // A user who cannot read LLM would get a permission popup on every form load.
+        if (!model || !frappe.model.can_read("LLM") || frm.doc.agent_type === "Image Generation Agent") {
             frm.set_df_property("thinking_level", "options", "Default\nLow\nMedium\nHigh");
             frm.set_df_property("temperature", "read_only", false);
             return;

@@ -3,7 +3,9 @@
 
 frappe.ui.form.on("Gemini Cache", {
     refresh(frm) {
-       frm.add_custom_button('Update Cache', () => {
+       // Updating the cache is paid and rewrites the record, so it needs Write.
+       if (frm.is_new() || !frm.has_perm("write")) return;
+       frm.add_custom_button(__('Update Cache'), () => {
 			frappe.confirm(__('Are you sure you want to update cache?'), () => {
                 frm.call({
                     doc: frm.doc,
