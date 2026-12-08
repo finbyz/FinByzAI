@@ -753,7 +753,9 @@ def _workflow_title(workflow_name: str) -> str:
 	return frappe.db.get_value("Automation Workflow", workflow_name, "title") or workflow_name
 
 
-def _append_event(run_name: str, event_type: str, *, node_id: str | None = None, payload: dict | None = None) -> None:
+def _append_event(
+	run_name: str, event_type: str, *, node_id: str | None = None, payload: dict | None = None, occurred_at=None
+) -> None:
 	# The run row serializes event writers. Derive the next sequence from the
 	# append-only event stream so a stale in-memory Run document cannot reuse it.
 	frappe.db.get_value("Automation Run", run_name, "name", for_update=True)
@@ -769,7 +771,7 @@ def _append_event(run_name: str, event_type: str, *, node_id: str | None = None,
 			"event_type": event_type,
 			"node_id": node_id,
 			"payload_json": json.dumps(payload or {}, default=str),
-			"occurred_at": now_datetime(),
+			"occurred_at": occurred_at or now_datetime(),
 		}
 	).insert(ignore_permissions=True)
 	frappe.publish_realtime(
