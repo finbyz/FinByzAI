@@ -103,6 +103,8 @@ function readableReason(code: string) {
 }
 const GOAL_EVENT_OPTIONS = [{ value: 'crm.call.inbound', label: 'Contact called us' }, { value: 'communication.responded', label: 'Contact wrote or replied' }, { value: 'crm.form.submitted', label: 'Contact submitted a form' }, { value: 'commerce.order.created', label: 'Contact placed an order' }, { value: 'commerce.store.login', label: 'Contact signed in to the portal' }, { value: 'email.clicked', label: 'Contact clicked an email link' }]
 
+const PUBLISHER_ONLY = 'You cannot change suppression rules. This needs the Automation Publisher role. Ask your administrator to grant you access.'
+
 export function hasRole(...roles: string[]) {
   const current = new Set(window.frappe?.boot?.roles || [])
   return current.has('System Manager') || roles.some((role) => current.has(role))
@@ -692,14 +694,14 @@ export function WorkflowListPage() {
           <div className="hidden text-right sm:block"><p className="text-heading text-[11px] font-semibold">{window.frappe?.boot?.user}</p><p className="text-light text-[9px]">{window.frappe?.boot?.site_name}</p></div>
           {canOperate && <Link className={secondary} to="/operations"><Activity size={14} /><span className="hidden sm:inline">Operations</span></Link>}
           <DeskLink />
-          {isSystemManager && <button type="button" className={secondary} onClick={() => setArchivesOpen(true)} title="Download archived run logs"><History size={13} />Archives</button>}<ThemeToggle />{sharing && <WorkflowAccessDialog workflowId={sharing.id} title={sharing.title} onClose={() => setSharing(null)} />}{archivesOpen && <RunArchivesDialog onClose={() => setArchivesOpen(false)} />}
+          {isSystemManager && canBuild && <button type="button" className={secondary} onClick={() => setArchivesOpen(true)} title="Download archived run logs"><History size={13} />Archives</button>}<ThemeToggle />{sharing && <WorkflowAccessDialog workflowId={sharing.id} title={sharing.title} onClose={() => setSharing(null)} />}{archivesOpen && <RunArchivesDialog onClose={() => setArchivesOpen(false)} />}
           {canBuild && <Link className={secondary} to="/templates"><Layers3 size={14} /><span className="hidden sm:inline">Templates</span></Link>}
           {canBuild && <button className={magic} onClick={() => setCreatingAi(true)} title="Generate workflow from natural language with AI"><Sparkles size={14} /><span className="hidden sm:inline">New with AI</span></button>}
           {canBuild && <button className={primary} onClick={() => setCreating(true)}><Plus size={15} /><span className="hidden sm:inline">Create workflow</span></button>}
         </div>
       </Header>
       <main className="mx-auto w-full max-w-[1840px] px-4 pb-12 pt-4 sm:px-6 lg:px-8">
-        {runtime && <Link className="runtime-summary" data-healthy={runtime.healthy ? 'true' : 'false'} to="/operations" aria-label="Open automation runtime">
+        {runtime && canOperate && <Link className="runtime-summary" data-healthy={runtime.healthy ? 'true' : 'false'} to="/operations" aria-label="Open automation runtime">
           <span className="runtime-summary__icon">{runtime.healthy ? <ShieldCheck size={16} /> : <AlertTriangle size={16} />}</span>
           <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><strong className="text-heading text-[11px]">Automation runtime</strong><Status value={runtime.enabled ? 'ACTIVE' : 'DISABLED'} /></span><small>{runtime.healthy ? `${runtime.active_subscriptions} active subscriptions · no operational attention needed` : runtime.reasons.length ? runtime.reasons.join(', ') : 'Runtime needs attention'}</small></span>
           <span className="runtime-summary__counts"><span>{runtime.outbox.PENDING} ready</span>{runtime.outbox.FAILED > 0 && <span className="text-amber-600">{runtime.outbox.FAILED} retry</span>}{runtime.outbox.DEAD > 0 && <span className="text-red-600">{runtime.outbox.DEAD} dead</span>}</span>
@@ -731,13 +733,13 @@ export function WorkflowListPage() {
                   <thead className="bg-[var(--subtle-fg)] text-[9px] font-bold uppercase tracking-[0.11em] text-[var(--text-light)]"><tr><th className="px-5 py-3">Workflow</th><th className="px-5 py-3">Folder</th><th className="px-5 py-3">Business object</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Last updated</th><th className="px-5 py-3">Controls</th><th className="w-12" /></tr></thead>
                   <tbody>{rows.map((row) => (
                     <tr className="table-row" key={row.name}>
-                      <td className="px-5 py-4"><div className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-brand-50 text-brand-600 dark:bg-brand-500/10"><Workflow size={16} /></span><div>{(row.permissions?.write ?? canBuild) ? <Link className="text-heading font-bold hover:text-brand-600" to={`/${row.name}`}>{row.title}</Link> : <Link className="text-heading font-bold hover:text-brand-600" to={`/${row.name}/runs`}>{row.title}</Link>}<p className="text-light mt-0.5 text-[9px]">{row.name}</p></div></div></td>
+                      <td className="px-5 py-4"><div className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-brand-50 text-brand-600 dark:bg-brand-500/10"><Workflow size={16} /></span><div>{(row.permissions?.write ?? canBuild) ? <Link className="text-heading font-bold hover:text-brand-600" to={`/${row.name}`}>{row.title}</Link> : canOperate ? <Link className="text-heading font-bold hover:text-brand-600" to={`/${row.name}/runs`}>{row.title}</Link> : <span className="text-heading font-bold" title="Your account can see this workflow in the list but cannot open it. Ask your administrator for the Automation Builder or Operator role.">{row.title}</span>}<p className="text-light mt-0.5 text-[9px]">{row.name}</p></div></div></td>
                       <td className="px-5 py-4"><button className="rounded-md border border-[var(--border-color)] bg-[var(--subtle-fg)] px-2 py-1 text-[10px] font-semibold hover:border-brand-300 hover:text-brand-600" disabled={!(row.permissions?.write ?? canBuild)} onClick={() => setMoving(row)} title={canBuild ? 'Move to another folder' : undefined}>{row.folder || 'Unfiled'}</button></td>
                       <td className="px-5 py-4"><span className="rounded-md border border-[var(--border-color)] bg-[var(--subtle-fg)] px-2 py-1 text-[10px] font-semibold">{row.primary_doctype}</span></td>
                       <td className="px-5 py-4"><Status value={row.status} /></td>
                       <td className="text-muted whitespace-nowrap px-5 py-4 text-[10px]">{formatDate(row.modified)}</td>
                       <td className="px-5 py-4"><div className="flex flex-wrap gap-1.5">{(row.permissions?.share ?? canBuild) && <button className={secondary} onClick={() => setSharing({ id: row.name, title: row.title })} title="Give one more person access to this workflow"><Users size={13} />Share</button>}{(row.permissions?.write ?? canBuild) && <button className={secondary} onClick={() => void cloneWorkflow(row)} title="Create an independent draft with fresh node and edge IDs"><Copy size={13} />Clone</button>}{(row.permissions?.operate ?? canOperate) && row.active_version && <>{row.trigger_type === 'trigger.manual' ? <Link className={secondary} to={`/${row.name}/runs`} title="Enroll a record manually and inspect runs"><Play size={13} />Enroll</Link> : <Link className={secondary} to={`/${row.name}/enrollment`} title={row.trigger_type === 'trigger.schedule' ? 'Manage schedules and backfills' : 'Enrol existing records'}><CalendarClock size={13} />{row.trigger_type === 'trigger.schedule' ? 'Schedules' : 'Backfill'}</Link>}{row.status === 'ACTIVE' ? <button className={secondary} title="Stop new enrollments while preserving resumable runtime state" onClick={() => void setWorkflowState(row.name, 'PAUSED')}><Pause size={13} />Pause</button> : row.status === 'PAUSED' ? <button className={primary} title="Revalidate the pinned version and resume execution" onClick={() => void setWorkflowState(row.name, 'ACTIVE')}><Play size={13} />Resume</button> : null}{row.status !== 'DISABLED' && <button className={ghost} title="Cancel active runs and timers; published history remains" onClick={() => void setWorkflowState(row.name, 'DISABLED')}><Ban size={13} />Disable</button>}</>}{(row.permissions?.delete ?? (canBuild && (row.owner === window.frappe?.boot?.user || isSystemManager))) && (row.status === 'DRAFT' || row.status === 'DISABLED') && <button className="btn-core btn-ghost text-red-600 hover:!bg-red-50 dark:hover:!bg-red-500/10" title={row.latest_version ? 'Permanently delete this disabled workflow and all history' : 'Delete this unpublished draft'} onClick={() => setDeleting(row)}><Trash2 size={13} />Delete</button>}</div></td>
-                      <td><Link className="icon-button" aria-label={`Open ${row.title}`} to={(row.permissions?.write ?? canBuild) ? `/${row.name}` : `/${row.name}/runs`}><ChevronRight size={17} /></Link></td>
+                      <td>{(row.permissions?.write ?? canBuild) || canOperate ? <Link className="icon-button" aria-label={`Open ${row.title}`} to={(row.permissions?.write ?? canBuild) ? `/${row.name}` : `/${row.name}/runs`}><ChevronRight size={17} /></Link> : null}</td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -746,8 +748,8 @@ export function WorkflowListPage() {
             ) : (
               <div className="px-6 py-16 text-center">
                 <span className="magic-orb mx-auto"><Sparkles size={20} /></span>
-                <h3 className="text-heading mt-4 text-base font-bold">{selectedFolder === null && !appliedWorkflowSearch ? 'Your first automation starts here' : 'No workflows found'}</h3>
-                <p className="text-muted mx-auto mt-1 max-w-sm text-xs leading-5">{selectedFolder === null && !appliedWorkflowSearch ? 'Choose a Frappe DocType, define an enrollment trigger, and build the journey visually or generate it with AI.' : 'Try another folder or search term, or create a workflow here.'}</p>
+                <h3 className="text-heading mt-4 text-base font-bold">{!canBuild ? 'No workflows to show yet' : selectedFolder === null && !appliedWorkflowSearch ? 'Your first automation starts here' : 'No workflows found'}</h3>
+                <p className="text-muted mx-auto mt-1 max-w-sm text-xs leading-5">{!canBuild ? 'You can see workflows that you own or that someone has shared with you. Ask the owner or your administrator to share one with you.' : selectedFolder === null && !appliedWorkflowSearch ? 'Choose a Frappe DocType, define an enrollment trigger, and build the journey visually or generate it with AI.' : 'Try another folder or search term, or create a workflow here.'}</p>
                 {canBuild && (
                   <div className="mt-5 flex items-center justify-center gap-2">
                     <button className={magic} onClick={() => setCreatingAi(true)}><Sparkles size={15} />New with AI</button>
@@ -1032,6 +1034,7 @@ function EditorHeader() {
 }
 
 function EditorPanels() {
+  const canPublish = hasRole('Automation Publisher')
   const doc = useWorkflowDocument()
   const editor = useWorkflowEditor()
   const actions = useWorkflowActions()
@@ -1144,6 +1147,7 @@ function EditorPanels() {
   }
   const saveSuppression = async () => {
     if (!suppressionTitle || !suppressionCondition) return
+    if (!canPublish) { setPanelError(PUBLISHER_ONLY); return }
 	setPanelBusy('suppression-save')
 	setPanelError('')
 	try {
@@ -1159,6 +1163,7 @@ function EditorPanels() {
 	}
   }
   const deleteSuppression = async (ruleId: string) => {
+    if (!canPublish) { setPanelError(PUBLISHER_ONLY); return }
 	if (panelBusy) return
 	setPanelBusy(`suppression-delete:${ruleId}`)
 	setPanelError('')

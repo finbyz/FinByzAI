@@ -22,16 +22,42 @@ function csrfToken() {
   return window.frappe?.boot?.csrf_token || window.csrf_token || ''
 }
 
+/** Server messages may carry HTML (<br>, <b>). The app shows plain text. */
+export function plainMessage(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/?(p|div|li)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function safeServerMessage(body: Record<string, unknown>): string | undefined {
   const raw = body._server_messages
   if (typeof raw !== 'string') return undefined
   try {
     const messages = JSON.parse(raw) as string[]
     const last = JSON.parse(messages.at(-1) || '{}') as { message?: string }
-    return last.message
+    return last.message ? plainMessage(last.message) : undefined
   } catch {
     return undefined
   }
+}
+
+/** What to show when the server gave no readable message. Never a bare status code. */
+export function fallbackMessage(status: number): string {
+  if (status === 401) return 'Your session has ended. Log in again to continue.'
+  if (status === 403) return 'Your account cannot do this. Ask your administrator to grant you access.'
+  if (status === 404) return 'This item could not be found. It may have been deleted, or you may not have access to it.'
+  if (status === 417 || status === 409) return 'This changed in another window. Reload and try again.'
+  if (status >= 500) return 'Something went wrong on the server. Try again, and tell your administrator if it keeps happening.'
+  return 'Workflow request failed'
 }
 
 async function request<T>(url: URL, args: Record<string, unknown>, mutation: boolean, signal?: AbortSignal): Promise<T> {
@@ -50,7 +76,7 @@ async function request<T>(url: URL, args: Record<string, unknown>, mutation: boo
   if (!response.ok || body.exc) {
     const exception = (body.workflow_error as { code?: string; retryable?: boolean; trace_id?: string; explanation?: string } | undefined) || {}
     throw new WorkflowApiError(
-      exception.explanation || safeServerMessage(body) || String(body.message || 'Workflow request failed'),
+      (exception.explanation ? plainMessage(exception.explanation) : '') || safeServerMessage(body) || (typeof body.message === 'string' && body.message ? plainMessage(body.message) : '') || fallbackMessage(response.status),
       response.status,
       exception.code || String(body.exc_type || 'WF_REQUEST_FAILED'),
       Boolean(exception.retryable),

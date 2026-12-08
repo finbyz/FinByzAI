@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { call, fetchFieldCatalog, invalidateMetadataCaches, mutationEnvelope, searchDoctypes, searchLink, WorkflowApiError } from './api'
+import { call, fallbackMessage, fetchFieldCatalog, invalidateMetadataCaches, mutationEnvelope, plainMessage, searchDoctypes, searchLink, WorkflowApiError } from './api'
 
 afterEach(() => {
   invalidateMetadataCaches()
@@ -10,6 +10,23 @@ describe('workflow API client', () => {
   it('uses the mutation envelope and CSRF token', () => {
     const envelope = mutationEnvelope('AWF-00001', { graph: { nodes: [] } }, 12, 'request-1')
     expect(envelope.envelope).toMatchObject({ workflow_id: 'AWF-00001', draft_revision: 12, idempotency_key: 'request-1' })
+  })
+
+  it('shows a permission refusal as plain text without HTML', async () => {
+    const message = JSON.stringify({ message: 'You cannot open <b>Automation Workflow</b>.<br>Ask your administrator to grant you access.' })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ exc_type: 'PermissionError', _server_messages: JSON.stringify([message]) }), { status: 403, headers: { 'Content-Type': 'application/json' } }))
+    await expect(call('get_draft', {})).rejects.toMatchObject({ status: 403, message: 'You cannot open Automation Workflow. Ask your administrator to grant you access.' })
+  })
+
+  it('never shows a bare status when the server sends no message', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>Forbidden</html>', { status: 403 }))
+    await expect(call('get_draft', {})).rejects.toMatchObject({ status: 403, message: fallbackMessage(403) })
+    expect(fallbackMessage(401)).toContain('Log in again')
+    expect(fallbackMessage(500)).toContain('Something went wrong')
+  })
+
+  it('turns HTML into readable text', () => {
+    expect(plainMessage('A<br>B &amp; C<div>D</div>')).toBe('A B & C D')
   })
 
   it('surfaces HTTP 409 as a typed conflict', async () => {
