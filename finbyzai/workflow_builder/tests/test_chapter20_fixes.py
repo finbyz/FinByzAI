@@ -538,3 +538,28 @@ class TestTemplateFallbackIsLogged(IntegrationTestCase):
 			text = _render_record_text("Hello {{ doc.name ", frappe._dict(name="X"))
 		self.assertEqual(text, "Hello {{ doc.name ")
 		logger.warning.assert_called_once()
+
+
+class TestBackfillReleasesTheWorkflowLock(IntegrationTestCase):
+	def test_backfill_commits_in_small_batches(self):
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import engine, existing_enrollment
+
+		version = frappe._dict(primary_doctype="Lead", graph_json="{}", execution_user="Administrator")
+		real_get_doc = frappe.get_doc
+
+		def get_doc(*args, **kwargs):
+			return version if args[:1] == ("Automation Workflow Version",) else real_get_doc(*args, **kwargs)
+
+		names = [f"L-{index}" for index in range(45)]
+		with (
+			patch("frappe.get_doc", side_effect=get_doc),
+			patch.object(existing_enrollment, "matching_records", return_value={"names": names, "count": 45}),
+			patch.object(engine, "enroll", return_value="RUN"),
+			patch.object(frappe.db, "commit") as commit,
+		):
+			result = existing_enrollment.enroll_existing("WF-1", "WF-1-v1")
+		self.assertEqual(result["enrolled"], 45)
+		# 45 records at 20 per batch: committed after the 20th and 40th.
+		self.assertEqual(commit.call_count, 2)

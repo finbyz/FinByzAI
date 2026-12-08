@@ -215,6 +215,9 @@ def matching_records(
 	return {"supported": True, "count": len(ordered), "sample": ordered[:SAMPLE_SIZE], "names": ordered, "capped": budget.capped}
 
 
+BACKFILL_COMMIT_EVERY = 20
+
+
 def enroll_existing(workflow_name: str, version_name: str) -> dict:
 	"""Background job after publish: enrol the records that already meet the trigger."""
 	from .engine import enroll
@@ -241,8 +244,11 @@ def enroll_existing(workflow_name: str, version_name: str) -> dict:
 		except Exception:
 			frappe.db.rollback(save_point="workflow_existing_enrollment")
 			frappe.log_error(title=_("Workflow: enrolling an existing record failed"), message=f"{workflow_name} {name}")
-		if position % 200 == 0:
-			# Long background job: commit in batches.
+		if position % BACKFILL_COMMIT_EVERY == 0:
+			# Long background job: commit in small batches. enroll() locks the workflow row
+			# FOR UPDATE and keeps it until commit, so live enrolments of this workflow
+			# (and their outbox events) wait for the whole batch. 200 records held it long
+			# enough to hit lock-wait timeouts.
 			frappe.db.commit()  # nosemgrep
 	return {"enrolled": enrolled, "candidates": result["count"]}
 
