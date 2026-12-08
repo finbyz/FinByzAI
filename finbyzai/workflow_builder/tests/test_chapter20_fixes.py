@@ -483,3 +483,45 @@ class TestReviewFixes(IntegrationTestCase):
 		self.assertEqual(result["enrolled"], 1)
 		self.assertEqual(frappe.db.get_default(f"{marker}-good"), "written")
 		self.assertIsNone(frappe.db.get_default(f"{marker}-bad"))
+
+
+
+class TestCreateTodoStep(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+		self.lead = frappe.get_doc({"doctype": "Lead", "first_name": f"Todo {frappe.generate_hash(length=6)}"}).insert()
+
+	def _step(self, config):
+		from unittest.mock import MagicMock, patch
+
+		from finbyzai.workflow_builder import engine
+
+		node = {"id": "todo", "type": "action.create_todo", "config": config}
+		run = MagicMock()
+		run.record_key = f"Lead:{self.lead.name}"
+		with (
+			patch.object(engine, "check_execution_permission"),
+			patch.object(engine, "_claim_effect", return_value=(MagicMock(), False)),
+			patch.object(engine, "current_execution_user", return_value="Administrator"),
+		):
+			return engine._execute_action(run, MagicMock(), node, self.lead, self.lead, {})
+
+	def test_creates_the_todo_and_renders_placeholders(self):
+		result = self._step({"allocated_to": "Administrator", "description": "Call {{ doc.first_name }}"})
+		todo = frappe.db.get_value("ToDo", result["name"], ["allocated_to", "description"], as_dict=True)
+		self.assertEqual(todo.allocated_to, "Administrator")
+		self.assertIn(self.lead.first_name, todo.description)
+
+	def test_empty_user_is_a_clear_error(self):
+		from finbyzai.workflow_builder.errors import AutomationError
+
+		with self.assertRaises(AutomationError):
+			self._step({"allocated_to": ""})
+
+	def test_second_todo_for_the_same_user_is_reported_not_faked(self):
+		from finbyzai.workflow_builder.errors import AutomationError
+
+		self._step({"allocated_to": "Administrator"})
+		with self.assertRaises(AutomationError):
+			self._step({"allocated_to": "Administrator"})

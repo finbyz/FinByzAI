@@ -1483,3 +1483,14 @@ class TestOutboxSubscriptionIsolation(IntegrationTestCase):
 	def test_transient_error_still_retries_the_whole_event(self):
 		with self.assertRaises(AutomationTransientError):
 			self._run([AutomationTransientError("lock"), 1])
+
+
+class TestValueChangeMatching(IntegrationTestCase):
+	def test_falsy_values_match_their_rule(self):
+		rules = {"qty": {"from": "0", "to": "5"}}
+		self.assertTrue(events._value_change_matches(rules, {"qty": {"before": 0, "after": 5}}))
+		self.assertTrue(events._value_change_matches({"qty": {"from": "0.0"}}, {"qty": {"before": 0.0, "after": 1}}))
+		self.assertTrue(events._value_change_matches({"flag": {"from": "False"}}, {"flag": {"before": False, "after": True}}))
+
+	def test_non_matching_change_is_still_rejected(self):
+		self.assertFalse(events._value_change_matches({"qty": {"from": "0", "to": "5"}}, {"qty": {"before": 1, "after": 5}}))

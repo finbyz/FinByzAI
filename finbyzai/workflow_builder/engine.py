@@ -1383,33 +1383,39 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 		result = {"doctype": record.doctype, "name": record.name, "assigned_to": assigned_user, "group": group or None, "assignment_type": assignment["assignment_type"], "assignment_version": cint(node.get("type_version") or 1)}
 	elif node_type == "action.create_todo":
 		check_execution_permission(record, "read")
-		assignments = add_assignment(
+		allocated_to = str(config.get("allocated_to") or "").strip()
+		if not allocated_to:
+			raise AutomationError(_("Create ToDo needs a user to assign it to."))
+		open_filters = {
+			"reference_type": record.doctype,
+			"reference_name": record.name,
+			"allocated_to": allocated_to,
+			"status": "Open",
+		}
+		if frappe.db.exists("ToDo", open_filters):
+			# Frappe skips a user who already has an open ToDo for the record. Say so
+			# instead of reporting success for a ToDo this step did not create.
+			raise AutomationError(
+				_("{0} already has an open ToDo for {1} {2}.").format(allocated_to, record.doctype, record.name)
+			)
+		add_assignment(
 			{
-				"assign_to": json.dumps([config.get("allocated_to")]),
+				"assign_to": json.dumps([allocated_to]),
 				"doctype": record.doctype,
 				"name": record.name,
-				"description": config.get("description") or _("Automation task for {0}").format(record.name),
+				"description": _render_record_text(config.get("description"), record)
+				or _("Automation task for {0}").format(record.name),
 				"priority": config.get("priority") or "Medium",
 				"date": config.get("date"),
 				"assigned_by": current_execution_user(),
 			},
 			ignore_permissions=True,
 		)
-		created_todo = next(
-			(
-				row
-				for row in (assignments or [])
-				if row.get("owner") == config.get("allocated_to") and row.get("name")
-			),
-			None,
-		)
-		if not created_todo:
-			raise AutomationError(_("Frappe did not return the created ToDo."))
-		result = {
-			"doctype": "ToDo",
-			"name": created_todo.name,
-			"allocated_to": config.get("allocated_to"),
-		}
+		# Look the new ToDo up directly: assign_to.get returns at most 5, unordered.
+		todo_name = frappe.db.get_value("ToDo", open_filters, "name", order_by="creation desc")
+		if not todo_name:
+			raise AutomationError(_("The ToDo could not be created."))
+		result = {"doctype": "ToDo", "name": todo_name, "allocated_to": allocated_to}
 	elif node_type == "action.add_comment":
 		check_execution_permission(record, "write")
 		comment = record.add_comment(
@@ -3242,15 +3248,28 @@ def release_due_timers() -> int:
 	if not automation_enabled() or not frappe.db.table_exists("Automation Timer"):
 		return 0
 	batch_size = min(max(int_setting("timer_batch_size", 100), 1), 500)
-	rows = frappe.db.get_values(
-		"Automation Timer",
-		filters={"status": "ACTIVE", "due_at": ["<=", now_datetime()]},
-		fieldname=["name"],
-		as_dict=True,
-		order_by="due_at asc",
-		limit=batch_size,
-		for_update=True,
-		skip_locked=True,
+	# Timers of a paused workflow are left out of the batch itself. Otherwise
+	# `batch_size` of them would be picked first on every tick and no later timer,
+	# of any workflow, would ever be released.
+	timer, run_table, workflow_table = (
+		frappe.qb.DocType("Automation Timer"),
+		frappe.qb.DocType("Automation Run"),
+		frappe.qb.DocType("Automation Workflow"),
+	)
+	rows = (
+		frappe.qb.from_(timer)
+		.join(run_table)
+		.on(run_table.name == timer.run)
+		.join(workflow_table)
+		.on(workflow_table.name == run_table.workflow)
+		.select(timer.name)
+		.where(timer.status == "ACTIVE")
+		.where(timer.due_at <= now_datetime())
+		.where(workflow_table.status != "PAUSED")
+		.orderby(timer.due_at)
+		.limit(batch_size)
+		.for_update(skip_locked=True)
+		.run(as_dict=True)
 	)
 	released = 0
 	for row in rows:

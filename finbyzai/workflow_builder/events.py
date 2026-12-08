@@ -427,6 +427,10 @@ def _matching_subscriptions(doctype: str, event_type: str) -> list[dict]:
 	]
 
 
+def _change_text(value) -> str:
+	return "" if value is None else str(value)
+
+
 def _value_change_matches(rules, changed_values: dict) -> bool:
 	"""WF-14: with "changed from X to Y" rules, at least one watched field must change that way."""
 	if not isinstance(rules, dict) or not rules:
@@ -436,9 +440,11 @@ def _value_change_matches(rules, changed_values: dict) -> bool:
 		if not change or not isinstance(rule, dict):
 			continue
 		wanted_from, wanted_to = rule.get("from"), rule.get("to")
-		if wanted_from not in (None, "") and str(change.get("before") or "") != str(wanted_from):
+		# Compare with explicit None checks: `value or ""` turned 0, 0.0 and False
+		# into "", so a rule such as "from 0 to 5" could never match.
+		if wanted_from not in (None, "") and _change_text(change.get("before")) != str(wanted_from):
 			continue
-		if wanted_to not in (None, "") and str(change.get("after") or "") != str(wanted_to):
+		if wanted_to not in (None, "") and _change_text(change.get("after")) != str(wanted_to):
 			continue
 		return True
 	return False
