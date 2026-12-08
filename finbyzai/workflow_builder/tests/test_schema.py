@@ -1131,8 +1131,23 @@ class TestAutomationSchema(IntegrationTestCase):
 		graph = empty_graph("Lead")
 		graph["nodes"].append({
 			"id": "hours", "type": "delay.business_hours", "type_version": 1,
-			"config": {"timezone": "Not/A_Timezone", "start_time": "18:00", "end_time": "09:00", "weekdays": [1, 1, 8]},
+			"config": {"timezone": "Not/A_Timezone", "start_time": "09:00", "end_time": "09:00", "weekdays": [1, 1, 8]},
 		})
 		graph["edges"] = [{"id": "e1", "source": "trigger-1", "source_handle": "default", "target": "hours"}]
 		codes = {item["code"] for item in validate_graph(graph)["issues"]}
 		self.assertTrue({"INVALID_TIMEZONE", "INVALID_BUSINESS_HOURS", "INVALID_BUSINESS_DAYS"}.issubset(codes))
+
+	def _hours_codes(self, **config):
+		graph = empty_graph("Lead")
+		graph["nodes"].append({
+			"id": "hours", "type": "delay.business_hours", "type_version": 1,
+			"config": {"timezone": "Europe/Zurich", "start_time": "09:00", "end_time": "17:00", "weekdays": [0], **config},
+		})
+		graph["edges"] = [{"id": "e1", "source": "trigger-1", "source_handle": "default", "target": "hours"}]
+		return {item["code"] for item in validate_graph(graph)["issues"]}
+
+	def test_overnight_business_hours_can_be_published(self):
+		self.assertNotIn("INVALID_BUSINESS_HOURS", self._hours_codes(start_time="22:00", end_time="06:00"))
+
+	def test_empty_business_hours_timezone_is_a_validation_issue_not_a_crash(self):
+		self.assertIn("INVALID_TIMEZONE", self._hours_codes(timezone=""))

@@ -1009,6 +1009,12 @@ class TestAutomationAuthoring(IntegrationTestCase):
 			state = _business_hours_state({"timezone": "Asia/Kolkata", "start_time": "09:00", "end_time": "17:00", "weekdays": [0, 1, 2, 3, 4]}, datetime(2026, 8, 14, 18, 0))
 		self.assertEqual(state, {"released": False, "due_at": "2026-08-17 03:30:00", "timezone": "Asia/Kolkata"})
 
+	def test_business_hours_state_rejects_an_empty_timezone_cleanly(self):
+		from finbyzai.workflow_builder.errors import AutomationError
+
+		with self.assertRaises(AutomationError):
+			_business_hours_state({"timezone": "", "start_time": "09:00", "end_time": "17:00"}, datetime(2026, 8, 14, 18, 0))
+
 	def test_overnight_business_hours_window(self):
 		# Rule 4.5: 22:00-06:00 on Mon-Fri. Hours after midnight belong to the evening the window opened.
 		config = {"timezone": "Europe/Zurich", "start_time": "22:00", "end_time": "06:00", "weekdays": [0, 1, 2, 3, 4]}

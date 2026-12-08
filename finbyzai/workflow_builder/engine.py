@@ -1658,7 +1658,8 @@ def _business_hours_state(config: dict, server_now: datetime | None = None) -> d
 	tz_name = str(config.get("timezone") or "").strip()
 	try:
 		tz = ZoneInfo(tz_name)
-	except ZoneInfoNotFoundError as exc:
+	except (ZoneInfoNotFoundError, ValueError) as exc:
+		# ZoneInfo("") raises ValueError, not ZoneInfoNotFoundError.
 		raise AutomationError(_("Business-hours timezone is invalid.")) from exc
 	system_tz = ZoneInfo(get_system_timezone())
 	server_now = server_now or now_datetime()
@@ -2112,10 +2113,28 @@ def _is_transient_failure(exc: Exception) -> bool:
 		return False
 
 
+def _failure_code(exc: Exception) -> str:
+	"""Automation errors carry their own code; anything else is named by its class.
+
+	A generic default merged unrelated bugs into one incident (same fingerprint)
+	and hid the cause of failed runs.
+	"""
+	code = getattr(exc, "code", None)
+	return str(code or type(exc).__name__)[:140]
+
+
 def _handle_failure(run, token, attempt, exc: Exception) -> None:
 	retryable = _is_transient_failure(exc)
+	if not retryable and not isinstance(exc, AutomationError):
+		# Keep the traceback of a terminal failure: the run only stores str(exc).
+		frappe.log_error(
+			title=_("Workflow step failed: {0}").format(type(exc).__name__)[:140],
+			message=frappe.get_traceback(with_context=False),
+			reference_doctype="Automation Run",
+			reference_name=run.name,
+		)
 	attempt.status = "FAILED"
-	attempt.error_code = getattr(exc, "code", "WF_VALIDATION_ERROR")
+	attempt.error_code = _failure_code(exc)
 	attempt.error_message = str(exc)[:2000]
 	attempt.completed_at = now_datetime()
 	attempt.save(ignore_permissions=True)
@@ -2145,7 +2164,7 @@ def _handle_failure(run, token, attempt, exc: Exception) -> None:
 	token.error_message = str(exc)[:2000]
 	token.save(ignore_permissions=True)
 	run.status = "FAILED"
-	run.error_code = getattr(exc, "code", "WF_VALIDATION_ERROR")
+	run.error_code = _failure_code(exc)
 	run.error_message = str(exc)[:2000]
 	run.completed_at = now_datetime()
 	run.save(ignore_permissions=True)

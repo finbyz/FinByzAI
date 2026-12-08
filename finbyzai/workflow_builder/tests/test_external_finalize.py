@@ -278,3 +278,30 @@ class TestExternalFinalize(IntegrationTestCase):
 		self.assertNotIn("OUTBOX_DEAD", health["reasons"])
 		self.assertEqual(health["outbox"]["DEAD"], 1)
 		self.assertEqual(health["outbox_recent_dead"], 0)
+
+
+class TestFailureCode(IntegrationTestCase):
+	def test_non_automation_errors_are_named_by_class(self):
+		from finbyzai.workflow_builder.errors import AutomationError
+
+		self.assertEqual(engine._failure_code(AutomationError("x")), "WF_VALIDATION_ERROR")
+		self.assertEqual(engine._failure_code(TypeError("x")), "TypeError")
+		self.assertEqual(engine._failure_code(frappe.MandatoryError("x")), "MandatoryError")
+
+	def test_unexpected_failure_logs_a_traceback_and_keeps_its_own_code(self):
+		from unittest.mock import MagicMock
+
+		run, token, attempt = MagicMock(), MagicMock(), MagicMock()
+		run.name, run.workflow, run.workflow_version = "RUN-X", "WF-X", "V-X"
+		token.attempts, token.node_id = 1, "n1"
+		with (
+			patch.object(frappe, "log_error") as log_error,
+			patch.object(engine, "increment_metric"),
+			patch.object(engine, "record_incident") as incident,
+			patch.object(engine, "_append_event"),
+			patch.object(engine, "_resolve_subflow_if_any"),
+		):
+			engine._handle_failure(run, token, attempt, KeyError("missing"))
+		log_error.assert_called_once()
+		self.assertEqual(run.error_code, "KeyError")
+		self.assertEqual(incident.call_args.kwargs["error_code"], "KeyError")

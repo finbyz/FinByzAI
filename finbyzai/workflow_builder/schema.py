@@ -859,14 +859,14 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 			time_pattern = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 			start_time = str(config.get("start_time") or "09:00")
 			end_time = str(config.get("end_time") or "17:00")
-			if not time_pattern.match(start_time) or not time_pattern.match(end_time) or start_time >= end_time:
-				issues.append(_issue("INVALID_BUSINESS_HOURS", "Business hours require valid start and end times, with start before end", f"{path}.config.start_time", node_id))
+			if not time_pattern.match(start_time) or not time_pattern.match(end_time) or start_time == end_time:
+				issues.append(_issue("INVALID_BUSINESS_HOURS", "Business hours require valid start and end times that differ (an end before the start is an overnight window)", f"{path}.config.start_time", node_id))
 			weekdays = config.get("weekdays", [0, 1, 2, 3, 4])
 			if not isinstance(weekdays, list) or not weekdays or any(isinstance(day, bool) or not isinstance(day, int) or day < 0 or day > 6 for day in weekdays) or len(set(weekdays)) != len(weekdays):
 				issues.append(_issue("INVALID_BUSINESS_DAYS", "Choose one or more unique working days", f"{path}.config.weekdays", node_id))
 			try:
 				ZoneInfo(str(config.get("timezone") or ""))
-			except ZoneInfoNotFoundError:
+			except (ZoneInfoNotFoundError, ValueError):
 				issues.append(_issue("INVALID_TIMEZONE", "Choose a valid IANA timezone", f"{path}.config.timezone", node_id))
 		if node.get("type") == "transform.value":
 			if config.get("operation") not in {"coalesce", "concat", "upper", "lower", "parse_number", "format_number", "format_phone", "format_currency", "random_number", "math"}:

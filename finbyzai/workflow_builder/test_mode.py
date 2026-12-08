@@ -36,7 +36,8 @@ def _wait_note(entry: dict) -> str:
 	output = entry.get("output") or {}
 	if output.get("due_at"):
 		# The run log keeps server time. Say so, or the time reads as the viewer's own.
-		zone = output.get("timezone") or frappe.utils.get_system_timezone()
+		# due_at is in system time, whatever zone the step's business hours use.
+		zone = frappe.utils.get_system_timezone()
 		return _("Wait skipped. It would last until {0} ({1}).").format(output["due_at"], zone)
 	if output.get("interval_seconds"):
 		return _("Wait skipped. It would release a batch every {0} seconds.").format(output["interval_seconds"])
