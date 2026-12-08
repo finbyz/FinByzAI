@@ -22,6 +22,7 @@ from .configuration import (
 from .errors import AutomationError, AutomationPermissionError, AutomationConflictError
 from .principal import preview_principal
 from .schema import parse_object, validate_graph
+from finbyzai.permission_messages import check_doc_permission
 
 
 def _object(value: Any, label: str = "payload") -> dict:
@@ -58,7 +59,7 @@ def get_doctypes(
 	execution_user = None
 	if workflow_id:
 		workflow = frappe.get_doc("Automation Workflow", workflow_id)
-		workflow.check_permission("read")
+		check_doc_permission(workflow, "read")
 		execution_user = workflow.execution_user
 	permission_type = str(permission_type or "read").lower()
 	if permission_type not in registry.DOCTYPE_PERMISSION_TYPES:
@@ -85,7 +86,7 @@ def get_fields(doctype: str, permission_type: str = "read", workflow_id: str | N
 	execution_user = None
 	if workflow_id:
 		workflow = frappe.get_doc("Automation Workflow", workflow_id)
-		workflow.check_permission("read")
+		check_doc_permission(workflow, "read")
 		execution_user = workflow.execution_user
 	return registry.field_catalog_result(doctype, permission_type=permission_type, user=execution_user)
 
@@ -97,7 +98,7 @@ def get_node_types(workflow_id: str | None = None):
 	execution_user = None
 	if workflow_id:
 		workflow = frappe.get_doc("Automation Workflow", workflow_id)
-		workflow.check_permission("read")
+		check_doc_permission(workflow, "read")
 		primary_doctype = workflow.primary_doctype
 		execution_user = workflow.execution_user
 	return {
@@ -112,7 +113,7 @@ def get_node_types(workflow_id: str | None = None):
 def get_ai_authoring_catalog(workflow_id: str):
 	registry.require_builder()
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	from .ai_support import ai_authoring_catalog
 
 	return ai_authoring_catalog(
@@ -125,7 +126,7 @@ def get_ai_authoring_catalog(workflow_id: str):
 def get_ai_workflow_authoring_status(workflow_id: str):
 	registry.require_builder()
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	from .ai_authoring import authoring_status
 
 	return authoring_status(workflow.primary_doctype, workflow.execution_user)
@@ -207,7 +208,7 @@ def accept_ai_workflow_proposal(envelope=None, workflow_id=None, graph_hash=None
 
 def _email_workflow(workflow_id: str, ptype: str = "read"):
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission(ptype)
+	check_doc_permission(workflow, ptype)
 	return workflow
 
 
@@ -215,7 +216,7 @@ def _email_preview_record(workflow, record_name: str | None):
 	if not record_name:
 		return frappe._dict(doctype=workflow.primary_doctype)
 	record = frappe.get_doc(workflow.primary_doctype, record_name)
-	record.check_permission("read")
+	check_doc_permission(record, "read")
 	return record
 
 
@@ -691,7 +692,7 @@ def simulate(envelope=None, workflow_id=None, record_name=None, graph=None):
 	data = _envelope(envelope, workflow_id=workflow_id, record_name=record_name, graph=graph)
 	payload = data["payload"]
 	workflow = frappe.get_doc("Automation Workflow", data.get("workflow_id"))
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	access = registry.doctype_eligibility(workflow.primary_doctype)
 	if not access["available"]:
 		raise AutomationPermissionError(access["explanation"])
@@ -707,7 +708,7 @@ def simulate(envelope=None, workflow_id=None, record_name=None, graph=None):
 	if issues:
 		return {"valid": False, "issues": issues, "path": [], "mutated": False}
 	record = frappe.get_doc(workflow.primary_doctype, payload.get("record_name") or data.get("record_name"))
-	record.check_permission("read")
+	check_doc_permission(record, "read")
 	if not frappe.has_permission(workflow.primary_doctype, ptype="read", doc=record, user=workflow.execution_user):
 		raise AutomationPermissionError(_("Workflow execution user cannot read this record."))
 	return {"valid": True, "issues": [], **engine.simulate_graph(simulation_graph, record, execution_user=workflow.execution_user)}
@@ -735,7 +736,7 @@ def test_run(envelope=None, workflow_id=None, record_name=None, graph=None, test
 	if not cint(payload.get("confirm") or data.get("confirm")):
 		raise AutomationError(_("Confirm that this test really sends messages to you."))
 	workflow = frappe.get_doc("Automation Workflow", data.get("workflow_id"))
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	graph_value = payload.get("graph", data.get("graph"))
 	if graph_value is None:
 		graph_value = authoring.get_workflow_draft(workflow.name)["draft"]["graph"]
@@ -746,7 +747,7 @@ def test_run(envelope=None, workflow_id=None, record_name=None, graph=None, test
 	if issues:
 		return {"valid": False, "issues": issues, "path": [], "mutated": False}
 	record = frappe.get_doc(workflow.primary_doctype, option("record_name"))
-	record.check_permission("read")
+	check_doc_permission(record, "read")
 	if not frappe.has_permission(workflow.primary_doctype, ptype="read", doc=record, user=workflow.execution_user):
 		raise AutomationPermissionError(_("Workflow execution user cannot read this record."))
 	email = option("test_email") or frappe.db.get_value("User", frappe.session.user, "email") or ""
@@ -763,9 +764,9 @@ def test_node(envelope=None, workflow_id=None, record_name=None, node_id=None, g
 	data = _envelope(envelope, workflow_id=workflow_id, record_name=record_name, node_id=node_id, graph=graph)
 	payload = data["payload"]
 	workflow = frappe.get_doc("Automation Workflow", data.get("workflow_id"))
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	record = frappe.get_doc(workflow.primary_doctype, payload.get("record_name") or data.get("record_name"))
-	record.check_permission("read")
+	check_doc_permission(record, "read")
 	if not frappe.has_permission(workflow.primary_doctype, ptype="read", doc=record, user=workflow.execution_user):
 		raise AutomationPermissionError(_("Workflow execution user cannot read this record."))
 	graph_value = payload.get("graph", data.get("graph"))
@@ -811,7 +812,7 @@ def test_ai_node(envelope=None, workflow_id=None, record_name=None, node_id=None
 	if not cint(payload.get("confirm_cost", data.get("confirm_cost"))):
 		raise AutomationError(_("Confirm the billable AI provider call before running this test."))
 	workflow = frappe.get_doc("Automation Workflow", data.get("workflow_id"))
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	graph_value = payload.get("graph", data.get("graph"))
 	if graph_value is None:
 		graph_value = authoring.get_workflow_draft(workflow.name)["draft"]["graph"]
@@ -830,7 +831,7 @@ def test_ai_node(envelope=None, workflow_id=None, record_name=None, node_id=None
 	if not node or node.get("type") not in {"action.ai_generate", "action.ai_support_agent"}:
 		raise AutomationError(_("Choose an AI workflow step to test."))
 	record = frappe.get_doc(workflow.primary_doctype, payload.get("record_name") or data.get("record_name"))
-	record.check_permission("read")
+	check_doc_permission(record, "read")
 	if not frappe.has_permission(
 		workflow.primary_doctype,
 		ptype="read",
@@ -939,7 +940,7 @@ def preview_existing_enrollment(workflow_id=None):
 	"""WF-12: how many existing records meet the draft's condition triggers, for the publish dialog."""
 	registry.require_publisher()
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	draft = authoring.get_workflow_draft(workflow.name)["draft"]
 	result = existing_enrollment.matching_records(
 		workflow.name,
@@ -957,7 +958,7 @@ def pause_preview(workflow_id=None):
 	"""WF-06: how many records a draft/edit pauses, for the confirmation text."""
 	registry.require_viewer()
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	return {"count": engine.open_run_count(workflow.name)}
 
 
@@ -1025,7 +1026,7 @@ def runtime_preflight(workflow_id: str | None = None):
 		issues.append({"code": "GLOBAL_DISABLED", "message": _("Automation Settings is disabled.")})
 	if workflow_id:
 		workflow = frappe.get_doc("Automation Workflow", workflow_id)
-		workflow.check_permission("read")
+		check_doc_permission(workflow, "read")
 		if workflow.active_version:
 			try:
 				active_validation = authoring.validate_published_version(workflow.name, workflow.active_version)
@@ -1156,11 +1157,11 @@ def enroll_manual(envelope=None, workflow_id=None, record_name=None, idempotency
 	)
 	payload = data["payload"]
 	workflow = frappe.get_doc("Automation Workflow", data.get("workflow_id"))
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	if not engine.accepts_manual_enrollment(workflow.active_version):
 		raise AutomationError(_("Manual enrollment needs a manual trigger or the setting Allow manual start on this workflow."))
 	record = frappe.get_doc(workflow.primary_doctype, payload.get("record_name") or data.get("record_name"))
-	record.check_permission("read")
+	check_doc_permission(record, "read")
 	key = data.get("idempotency_key")
 	if not key:
 		raise AutomationError(_("An idempotency key is required."))
@@ -1194,7 +1195,7 @@ def manual_start_workflows(doctype):
 
 def _manual_workflow(workflow_id):
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	if not engine.accepts_manual_enrollment(workflow.active_version):
 		raise AutomationError(_("Manual enrollment needs a manual trigger or the setting Allow manual start on this workflow."))
 	return workflow
@@ -1256,7 +1257,7 @@ def enroll_manual_segment(workflow_id=None, segment_name=None, idempotency_key=N
 		raise AutomationError(_("An idempotency key is required."))
 	workflow = _manual_workflow(workflow_id)
 	segment = frappe.get_doc("Reach Segment", segment_name)
-	segment.check_permission("read")
+	check_doc_permission(segment, "read")
 	if (segment.get("audience_doctype") or "Lead") != workflow.primary_doctype:
 		raise AutomationError(_("The segment holds {0} records, the workflow starts {1} records.").format(segment.audience_doctype, workflow.primary_doctype))
 	if segment.get("archived"):
@@ -1442,7 +1443,7 @@ def get_canvas_metrics(workflow_id: str, workflow_version: str | None = None):
 	"""Return idempotent per-step reach and branch counts for the published canvas."""
 	registry.require_viewer()
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	version = str(workflow_version or workflow.active_version or "").strip()
 	if not version:
 		return {"workflow_id": workflow.name, "workflow_version": None, "total_enrollments": 0, "nodes": []}
@@ -1752,7 +1753,7 @@ def start_backfill(envelope=None, workflow_id=None, filters=None, batch_size=100
 def list_backfills(workflow_id: str, start: int = 0, page_length: int = 50):
 	registry.require_operator()
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	return {
 		"rows": frappe.get_list(
 			"Automation Backfill Job",
@@ -1775,7 +1776,7 @@ def control_backfill(backfill_id: str, action: str):
 def get_enrollment_overview(workflow_id: str):
 	registry.require_operator()
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	versions = frappe.get_list(
 		"Automation Workflow Version",
 		filters={"workflow": workflow.name},
@@ -1868,7 +1869,7 @@ def delete_schedule(schedule_id: str):
 def list_schedules(workflow_id: str):
 	registry.require_operator()
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	rows = frappe.get_list(
 		"Automation Schedule",
 		filters={"workflow": workflow.name},

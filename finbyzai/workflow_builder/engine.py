@@ -46,6 +46,7 @@ from .schema import (
 	parse_object,
 	resolve_value,
 )
+from finbyzai.permission_messages import check_doc_permission
 
 EMAIL_CHECK_UNKNOWN = "DNS_UNAVAILABLE"
 
@@ -3678,7 +3679,7 @@ def resume_held_tokens(workflow_name: str) -> int:
 
 def cancel_run_record(run_name: str) -> dict:
 	run = frappe.get_doc("Automation Run", run_name, for_update=True)
-	run.check_permission("read")
+	check_doc_permission(run, "read")
 	if run.status in RUN_TERMINAL_STATUSES:
 		return {"run_id": run.name, "status": run.status}
 	cancelled_at = now_datetime()
@@ -3749,7 +3750,7 @@ def apply_response_policy(record_doctype: str, record_name: str, payload: dict |
 
 def retry_run_record(run_name: str) -> dict:
 	run = frappe.get_doc("Automation Run", run_name, for_update=True)
-	run.check_permission("read")
+	check_doc_permission(run, "read")
 	if run.status != "FAILED":
 		raise AutomationError(_("Only failed runs can be retried."))
 	token_name = frappe.db.get_value("Automation Run Token", {"run": run.name, "status": "FAILED"}, "name")
@@ -3821,7 +3822,7 @@ def list_run_records(
 	record_name: str | None = None,
 ) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	filters = {"workflow": workflow_name}
 	needle = str(record_name or "").strip()
 	if needle:
@@ -3913,7 +3914,7 @@ def _add_wait_reasons(run, graph: dict, tokens: list) -> None:
 
 def get_run_record(run_name: str) -> dict:
 	run = frappe.get_doc("Automation Run", run_name)
-	run.check_permission("read")
+	check_doc_permission(run, "read")
 	version = frappe.get_doc("Automation Workflow Version", run.workflow_version)
 	tokens = frappe.get_list("Automation Run Token", filters={"run": run.name}, fields=["name", "node_id", "occurrence", "status", "attempts", "output_json", "error_message"], order_by="creation asc")
 	trace = {section: get_run_trace(run.name, section, 0, 100) for section in _RUN_TRACE_SECTIONS}
@@ -3964,7 +3965,7 @@ _RUN_TRACE_SECTIONS = {
 
 def get_run_trace(run_name: str, section: str, start: int = 0, page_length: int = 100) -> dict:
 	run = frappe.get_doc("Automation Run", run_name)
-	run.check_permission("read")
+	check_doc_permission(run, "read")
 	section = str(section or "").strip()
 	if section not in _RUN_TRACE_SECTIONS:
 		raise AutomationError(_("Unsupported run trace section."))

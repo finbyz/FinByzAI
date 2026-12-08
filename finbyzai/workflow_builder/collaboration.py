@@ -8,11 +8,12 @@ from frappe.utils import cint, now_datetime
 
 from .errors import AutomationPermissionError
 from . import access as workflow_access
+from finbyzai.permission_messages import check_doc_permission
 
 
 def _workflow(workflow_id: str, permission: str = "read"):
 	workflow = frappe.get_doc("Automation Workflow", workflow_id)
-	workflow.check_permission(permission)
+	check_doc_permission(workflow, permission)
 	return workflow
 
 

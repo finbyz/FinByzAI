@@ -4,6 +4,7 @@ import re
 
 import frappe
 import litellm
+from finbyzai.permission_messages import check_doc_permission
 from langchain_litellm import ChatLiteLLM
 from litellm.llms.anthropic.chat.transformation import AnthropicConfig
 from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import VertexGeminiConfig
@@ -165,6 +166,6 @@ def validate_generation(model, level, max_tokens=None):
 
 @frappe.whitelist()
 def generation_capabilities(model):
-    frappe.get_doc("LLM", model).check_permission("read")
+    check_doc_permission(frappe.get_doc("LLM", model), "read")
     policy = GenerationPolicy(model)
     return {"thinking_levels": policy.levels, "ignores_sampling": policy.ignores_sampling}

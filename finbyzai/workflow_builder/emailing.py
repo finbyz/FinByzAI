@@ -9,6 +9,7 @@ from frappe import _
 
 from .errors import AutomationError
 from .schema import resolve_value
+from finbyzai.permission_messages import check_doc_permission
 
 
 def template_reference_doctype(template) -> str:
@@ -55,7 +56,7 @@ def get_email_template(template_name: str, primary_doctype: str | None = None, *
 		raise AutomationError(_("Choose an existing Email Template."))
 	template = frappe.get_doc("Email Template", template_name)
 	if check_permission:
-		template.check_permission("read")
+		check_doc_permission(template, "read")
 	email_template_summary(template, primary_doctype)
 	return template
 

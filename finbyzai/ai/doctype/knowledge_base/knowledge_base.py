@@ -11,6 +11,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from finbyzai.ai.vectorstores.registry import create_vector_store
 from finbyzai.ai.embeddings.registry import create_embedding
 from finbyzai.ai.utils.knowledge_base_utils import extract_text_from_source
+from finbyzai.permission_messages import require_permission
 
 
 # ── Status constants ──────────────────────────────────────────────────────────
@@ -402,7 +403,7 @@ def process_knowledge_base(kb_name):
     """
     if not frappe.db.exists("Knowledge Base", kb_name):
         frappe.throw(f"Knowledge Base '{kb_name}' not found.")
-    frappe.has_permission("Knowledge Base", "write", kb_name, throw=True)
+    require_permission("Knowledge Base", "write", kb_name)
 
     return queue_knowledge_base_processing(kb_name)
 
@@ -578,7 +579,7 @@ def fetch_sitemap_urls(sitemap_url):
     import xml.etree.ElementTree as ET
     from frappe.utils.data import validate_egress_url
 
-    frappe.has_permission("Knowledge Base", "write", throw=True)
+    require_permission("Knowledge Base", "write")
     visited = set()
 
     def _get_public(url, max_redirects=3):

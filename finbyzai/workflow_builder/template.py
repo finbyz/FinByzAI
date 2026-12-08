@@ -11,6 +11,7 @@ from .constants import MAX_GRAPH_BYTES
 from .errors import AutomationError, AutomationPermissionError
 from .registry import doctype_eligibility
 from .schema import canonical_json, parse_object, validate_graph
+from finbyzai.permission_messages import check_doc_permission
 
 
 PACKAGE_TYPE = "Automation Workflow Template"
@@ -71,7 +72,7 @@ def validate_template_values(
 
 def package_from_template(template_name: str) -> dict:
 	template = frappe.get_doc("Automation Workflow Template", template_name)
-	template.check_permission("read")
+	check_doc_permission(template, "read")
 	values = validate_template_values(
 		title=template.title,
 		category=template.category,
@@ -146,7 +147,7 @@ def import_template(json_data: Any) -> dict:
 
 def load_template(template_name: str) -> tuple[Any, dict]:
 	template = frappe.get_doc("Automation Workflow Template", template_name)
-	template.check_permission("read")
+	check_doc_permission(template, "read")
 	values = validate_template_values(
 		title=template.title,
 		category=template.category,
@@ -163,7 +164,7 @@ def save_workflow_as_template(workflow_name: str, title: str, category: str = "M
 	from .authoring import get_workflow_draft
 
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	draft = get_workflow_draft(workflow.name)["draft"]
 	values = validate_template_values(
 		title=title,

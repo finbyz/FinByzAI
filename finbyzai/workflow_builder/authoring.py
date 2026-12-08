@@ -28,6 +28,7 @@ from .schema import (
 	validate_expression,
 	validate_graph,
 )
+from finbyzai.permission_messages import check_doc_permission
 
 
 def _trace_id() -> str:
@@ -42,7 +43,7 @@ def _enabled_user(user: str) -> str:
 
 def _workflow(name: str, ptype: str = "read", *, for_update: bool = False):
 	doc = frappe.get_doc("Automation Workflow", name, for_update=for_update)
-	doc.check_permission(ptype)
+	check_doc_permission(doc, ptype)
 	return doc
 
 
@@ -100,7 +101,7 @@ def _draft(workflow_name: str, *, for_update: bool = False):
 	if not name:
 		raise AutomationError(_("Workflow draft is missing."))
 	doc = frappe.get_doc("Automation Workflow Draft", name, for_update=for_update)
-	doc.check_permission("read")
+	check_doc_permission(doc, "read")
 	return doc
 
 
@@ -1084,7 +1085,7 @@ def delete_workflow_record(workflow_name: str, delete_history: bool = False) -> 
 	)
 	if not has_history and workflow.status == "DRAFT":
 		if not can_delete:
-			workflow.check_permission("write")
+			check_doc_permission(workflow, "write")
 		counts = _delete_workflow_history(workflow)
 		return {"workflow_id": workflow.name, "deleted": True, "history_deleted": False, "counts": counts}
 	if not can_delete:

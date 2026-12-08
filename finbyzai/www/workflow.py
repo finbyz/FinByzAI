@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import get_system_timezone
 
+from finbyzai.permission_messages import role_refusal_text
 from finbyzai.workflow_builder.constants import AUTOMATION_ROLES
 
 no_cache = 1
@@ -14,7 +15,7 @@ def _require_access() -> None:
 		_redirect(f"/login?{urlencode({'redirect-to': frappe.local.request.full_path or '/workflow'})}")
 	allowed_roles = set().union(*AUTOMATION_ROLES.values())
 	if not allowed_roles.intersection(frappe.get_roles()):
-		frappe.throw(_("An Automation role is required."), frappe.PermissionError)
+		frappe.throw(role_refusal_text(_("open the workflow builder"), allowed_roles), frappe.PermissionError)
 
 
 def get_context():

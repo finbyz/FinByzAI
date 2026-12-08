@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import frappe
+from frappe import _
 from frappe.utils import now, now_datetime
 from langchain_core.chat_history import BaseChatMessageHistory
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -38,7 +39,7 @@ class FrappeChatMessageHistory(BaseChatMessageHistory):
         user = getattr(frappe.session, "user", None)
         if not user or user == "Guest":
             frappe.throw(
-                "Authentication is required to use agent memory",
+                _("Authentication is required to use agent memory"),
                 frappe.AuthenticationError,
             )
         return user
@@ -50,12 +51,12 @@ class FrappeChatMessageHistory(BaseChatMessageHistory):
         conversation = frappe.get_doc("AI Conversation", conversation_name)
         if conversation.user != self.user:
             frappe.throw(
-                "You are not permitted to access this conversation",
+                _("You are not permitted to access this conversation"),
                 frappe.PermissionError,
             )
         if conversation.agent != self.agent_name:
             frappe.throw(
-                "This conversation belongs to a different AI Agent",
+                _("This conversation belongs to a different AI Agent"),
                 frappe.PermissionError,
             )
         return conversation

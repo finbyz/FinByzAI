@@ -28,6 +28,7 @@ from .configuration import (
 from .errors import AutomationError
 from .node_parameters import describe_node
 from .schema import canonical_json, validate_graph
+from finbyzai.permission_messages import check_doc_permission
 
 
 MAX_PROMPT_CHARACTERS = 6000
@@ -1219,7 +1220,7 @@ def generate_draft(
 	allow_gate: bool = True,
 ) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("write")
+	check_doc_permission(workflow, "write")
 	prompt = str(prompt or "").strip()
 	# In a conversation a short reply ("yes, email the owner") is a valid turn;
 	# the one-shot endpoint still needs a full description.
@@ -1560,13 +1561,13 @@ def generate_draft(
 def get_chat(workflow_name: str) -> dict:
 	"""Server-persisted conversation for the AI Workflow Copilot, for hydration on open."""
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	return {"turns": load_chat_history(workflow.name)}
 
 
 def clear_chat(workflow_name: str) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("write")
+	check_doc_permission(workflow, "write")
 	clear_chat_history(workflow.name)
 	return {"cleared": True}
 
@@ -1633,7 +1634,7 @@ def converse(workflow_name: str, message: str, current_graph: Any = None, mode: 
 	the agent as ``{chat_history}`` on the next turn.
 	"""
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("write")
+	check_doc_permission(workflow, "write")
 	message = str(message or "").strip()
 	if len(message) < 2:
 		raise AutomationError(_("Type a message for the assistant."))
@@ -1698,7 +1699,7 @@ def accept_proposal(workflow_name: str, graph_hash: str | None = None, node_coun
 	"""Record that the user applied an AI draft to the canvas (audit only - the
 	graph itself is written through the ordinary draft-save path)."""
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("write")
+	check_doc_permission(workflow, "write")
 	authoring.create_audit(
 		workflow.name,
 		"AI_DRAFT_ACCEPTED",

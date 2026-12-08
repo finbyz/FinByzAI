@@ -37,6 +37,7 @@ from .schema import (
 	event_filter_matches,
 	event_trigger_entries,
 )
+from finbyzai.permission_messages import check_doc_permission
 
 
 DISPATCH_JOB_ID = "automation-outbox-dispatch"
@@ -82,10 +83,10 @@ def signal_business_event(
 	if record_doctype and record_name:
 		record = frappe.get_doc(record_doctype, record_name)
 		if check_record_permission:
-			record.check_permission("read")
+			check_doc_permission(record, "read")
 	if check_record_permission and source_doctype and source_name:
 		source_record = frappe.get_doc(source_doctype, source_name)
-		source_record.check_permission("read")
+		check_doc_permission(source_record, "read")
 	release_waiters = topic != "commerce.order.abandoned" or abandoned_cart_event_matches(
 		{"abandoned_after_value": ABANDONED_CART_DEFAULT_HOURS, "abandoned_after_unit": "hours"},
 		payload_value,

@@ -11,6 +11,7 @@ from .constants import AUTOMATION_ROLES, RUN_TERMINAL_STATUSES
 from .errors import AutomationConflictError, AutomationError, AutomationPermissionError
 from .principal import current_execution_user
 from .schema import canonical_json, parse_object, resolve_value
+from finbyzai.permission_messages import check_doc_permission
 
 
 TERMINAL_APPROVAL_STATUSES = {"APPROVED", "EDITED", "REJECTED", "CANCELLED", "EXPIRED"}
@@ -151,7 +152,7 @@ def list_approvals(*, workflow: str | None = None, status: str = "PENDING", star
 	if workflow:
 		if is_operator:
 			workflow_doc = frappe.get_doc("Automation Workflow", workflow)
-			workflow_doc.check_permission("read")
+			check_doc_permission(workflow_doc, "read")
 		filters["workflow"] = workflow
 	if not is_operator:
 		filters["reviewer"] = user

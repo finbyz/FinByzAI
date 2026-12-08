@@ -16,6 +16,7 @@ from .errors import AutomationConflictError, AutomationError
 from .events import _register_dispatch_wake
 from .registry import field_catalog
 from .schema import event_filter_matches
+from finbyzai.permission_messages import check_doc_permission
 
 
 def _payload_value(payload: dict, path: str) -> Any:
@@ -104,7 +105,7 @@ def create_definition(
 	requests_per_minute: int = 60,
 ) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("write")
+	check_doc_permission(workflow, "write")
 	if not workflow.active_version or workflow.status != "ACTIVE":
 		raise AutomationConflictError(_("Publish and activate the Webhook-mode workflow first."))
 	from .engine import published_trigger_type
@@ -153,7 +154,7 @@ def create_definition(
 
 def rotate_secret(name: str) -> dict:
 	doc = frappe.get_doc("Automation Inbound Webhook", name)
-	doc.check_permission("write")
+	check_doc_permission(doc, "write")
 	secret = frappe.generate_hash(length=48)
 	doc.secret_value = secret
 	doc.save()
@@ -163,7 +164,7 @@ def rotate_secret(name: str) -> dict:
 
 def set_enabled(name: str, enabled: bool) -> dict:
 	doc = frappe.get_doc("Automation Inbound Webhook", name)
-	doc.check_permission("write")
+	check_doc_permission(doc, "write")
 	workflow = frappe.get_doc("Automation Workflow", doc.workflow)
 	if enabled and (workflow.status != "ACTIVE" or workflow.active_version != doc.workflow_version):
 		raise AutomationConflictError(_("The endpoint is pinned to an inactive workflow version. Create a new endpoint for the active version."))
@@ -175,7 +176,7 @@ def set_enabled(name: str, enabled: bool) -> dict:
 
 def list_definitions(workflow_name: str) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	rows = frappe.get_list(
 		"Automation Inbound Webhook",
 		filters={"workflow": workflow.name},

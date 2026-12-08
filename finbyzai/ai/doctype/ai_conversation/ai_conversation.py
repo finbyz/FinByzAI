@@ -1,4 +1,5 @@
 import frappe
+from frappe import _
 from frappe.model.document import Document
 from frappe.utils import get_datetime, now, time_diff_in_seconds
 
@@ -7,7 +8,7 @@ def _get_authenticated_user(user=None):
     user = user or getattr(frappe.session, "user", None)
     if not user or user == "Guest":
         frappe.throw(
-            "Authentication is required to access AI conversations",
+            _("Authentication is required to access AI conversations"),
             frappe.AuthenticationError,
         )
     return user
@@ -36,14 +37,14 @@ class AIConversation(Document):
         current_user = _get_authenticated_user()
         if self.user != current_user:
             frappe.throw(
-                "You are not permitted to access this conversation",
+                _("You are not permitted to access this conversation"),
                 frappe.PermissionError,
             )
         if not self.is_new():
             stored_user = frappe.db.get_value("AI Conversation", self.name, "user")
             if stored_user and stored_user != self.user:
                 frappe.throw(
-                    "Conversation ownership cannot be changed",
+                    _("Conversation ownership cannot be changed"),
                     frappe.PermissionError,
                 )
 
@@ -57,7 +58,7 @@ class AIConversation(Document):
         # Validate end time
         if self.end_time and self.start_time:
             if get_datetime(self.end_time) < get_datetime(self.start_time):
-                frappe.throw("End time cannot be before start time")
+                frappe.throw(_("End time cannot be before start time"))
         
         # Auto-complete conversation if end time is set
         if self.end_time and self.status == "Active":
@@ -66,7 +67,7 @@ class AIConversation(Document):
     def _assert_owner(self):
         if self.user != _get_authenticated_user():
             frappe.throw(
-                "You are not permitted to access this conversation",
+                _("You are not permitted to access this conversation"),
                 frappe.PermissionError,
             )
 
@@ -147,11 +148,11 @@ class AIConversation(Document):
         current_user = _get_authenticated_user()
         if user and user != current_user:
             frappe.throw(
-                "You cannot create a conversation for another user",
+                _("You cannot create a conversation for another user"),
                 frappe.PermissionError,
             )
         if not agent:
-            frappe.throw("AI Agent is required")
+            frappe.throw(_("AI Agent is required"))
         if not title:
             title = (
                 f"Conversation with {agent} - "
@@ -173,7 +174,7 @@ class AIConversation(Document):
         current_user = _get_authenticated_user()
         if user and user != current_user:
             frappe.throw(
-                "You cannot access another user's conversations",
+                _("You cannot access another user's conversations"),
                 frappe.PermissionError,
             )
         return frappe.get_all(

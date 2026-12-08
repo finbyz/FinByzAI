@@ -14,6 +14,7 @@ from .constants import (
 	SUPPORTED_SCALAR_FIELD_TYPES,
 )
 from .errors import AutomationPermissionError
+from finbyzai.permission_messages import role_refusal_text
 from .commerce import OUTPUT_PATHS as COMMERCE_OUTPUT_PATHS, FILTER_FIELDS as COMMERCE_FILTER_FIELDS
 
 DOCTYPE_PERMISSION_TYPES = {"read", "write", "create", "delete"}
@@ -557,13 +558,23 @@ def round_robin_assignment(config: dict | None) -> dict:
 	}
 
 
+def _capability_action(capability: str) -> str:
+	return {
+		"builder": _("edit workflows"),
+		"publisher": _("publish workflows or manage their webhooks and templates"),
+		"operator": _("run, cancel or retry workflows"),
+		"deleter": _("delete workflows or folders"),
+		"viewer": _("open Automation workflows"),
+	}.get(capability, _("do this"))
+
+
 def require_capability(capability: str) -> None:
 	if not AUTOMATION_ROLES.get(capability, set()).intersection(frappe.get_roles()):
 		if capability == "builder" and frappe.db.exists("DocShare", {
 			"share_doctype": "Automation Workflow", "user": frappe.session.user, "write": 1,
 		}):
 			return
-		raise AutomationPermissionError(_("You do not have the required Automation {0} permission.").format(capability))
+		raise AutomationPermissionError(role_refusal_text(_capability_action(capability), AUTOMATION_ROLES.get(capability, set())))
 
 
 def require_builder() -> None:
@@ -587,7 +598,7 @@ def require_viewer() -> None:
 	if not allowed.intersection(frappe.get_roles()):
 		if frappe.db.exists("DocShare", {"share_doctype": "Automation Workflow", "user": frappe.session.user, "read": 1}):
 			return
-		raise AutomationPermissionError(_("You do not have access to Automation workflows."))
+		raise AutomationPermissionError(role_refusal_text(_capability_action("viewer"), allowed))
 
 
 def configured_blocked_doctypes() -> set[str]:

@@ -20,6 +20,7 @@ from .engine import enroll, published_trigger_type
 from .observability import record_incident
 from .errors import AutomationConflictError, AutomationError
 from .registry import field_catalog
+from finbyzai.permission_messages import check_doc_permission
 
 BACKFILL_OPERATORS = {"=", "!=", ">", ">=", "<", "<=", "in", "not in", "like", "not like", "is"}
 BACKFILL_TERMINAL_STATUSES = {"COMPLETED", "FAILED", "CANCELLED"}
@@ -121,7 +122,7 @@ def _count_candidates(doctype: str, filters: list, execution_user: str) -> int:
 
 def preview_backfill(workflow_name: str, filters: Any = None, sample_size: int = 10, max_records: int = 0) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	version = _workflow_version(workflow)
 	parsed_filters = _parse_filters(filters)
 	_validate_filters(workflow.primary_doctype, parsed_filters, version.execution_user)
@@ -176,7 +177,7 @@ def create_backfill(
 	preview_receipt: Any = None,
 ) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	if workflow.status != "ACTIVE":
 		raise AutomationConflictError(_("Activate the workflow before starting a backfill."))
 	if not workflow_runtime_allowed(workflow.name):
@@ -395,7 +396,7 @@ def process_backfill(backfill_name: str) -> int:
 
 def change_backfill_state(job_name: str, action: str) -> dict:
 	job = frappe.get_doc("Automation Backfill Job", job_name, for_update=True)
-	job.check_permission("read")
+	check_doc_permission(job, "read")
 	action = str(action or "").upper()
 	if action == "PAUSE":
 		if job.status not in {"QUEUED", "RUNNING"}:
@@ -529,7 +530,7 @@ def create_schedule(
 	recurrence: Any = None,
 ) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
-	workflow.check_permission("read")
+	check_doc_permission(workflow, "read")
 	version = _workflow_version(workflow, workflow_version if str(version_policy).upper() == "PINNED" else None)
 	if published_trigger_type(version.name) != "trigger.schedule":
 		raise AutomationConflictError(_("Only workflows published with a scheduled trigger can create schedules."))
@@ -576,7 +577,7 @@ def create_schedule(
 
 def set_schedule_enabled(schedule_name: str, enabled: bool) -> dict:
 	schedule = frappe.get_doc("Automation Schedule", schedule_name, for_update=True)
-	schedule.check_permission("write")
+	check_doc_permission(schedule, "write")
 	if enabled:
 		workflow = frappe.get_doc("Automation Workflow", schedule.workflow)
 		if workflow.status != "ACTIVE":
@@ -603,7 +604,7 @@ def set_schedule_enabled(schedule_name: str, enabled: bool) -> dict:
 
 def delete_schedule(schedule_name: str) -> dict:
 	schedule = frappe.get_doc("Automation Schedule", schedule_name, for_update=True)
-	schedule.check_permission("delete")
+	check_doc_permission(schedule, "delete")
 	if schedule.enabled:
 		raise AutomationConflictError(_("Disable the schedule before deleting it."))
 	if frappe.db.exists("Automation Backfill Job", {"schedule": schedule.name, "status": ["in", list(BACKFILL_ACTIVE_STATUSES)]}):

@@ -5,12 +5,13 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from finbyzai.permission_messages import check_doc_permission
 
 
 class AutomationWorkflowComment(Document):
 	def validate(self):
 		workflow = frappe.get_doc("Automation Workflow", self.workflow)
-		workflow.check_permission("read")
+		check_doc_permission(workflow, "read")
 		self.content = str(self.content or "").strip()
 		if not self.content:
 			frappe.throw(_("Comment content is required."))
