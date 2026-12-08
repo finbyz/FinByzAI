@@ -1427,7 +1427,11 @@ def evaluate_expression(expression: Any, record: Any, outputs: dict[str, Any] | 
 	operator = expression.get("operator")
 	right = expression.get("value")
 	if operator == "in_segment":
-		from finbyzreach.segment_service import workflow_condition_query
+		try:
+			from finbyzreach.segment_service import workflow_condition_query
+		except ImportError:
+			# finbyzai installs without finbyzreach: no segments exist, so nobody is in one.
+			return False
 		from .principal import current_execution_user
 
 		matches = record.get("__automation_segment_matches__")

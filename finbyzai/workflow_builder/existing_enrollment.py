@@ -122,7 +122,10 @@ def _matching_rows(
 	doctype: str, condition, user: str, record_names: list[str] | None = None, budget: _ScanBudget | None = None
 ) -> set[str]:
 	if isinstance(condition, dict) and condition.get("operator") == "in_segment":
-		from finbyzreach.segment_service import workflow_condition_query
+		try:
+			from finbyzreach.segment_service import workflow_condition_query
+		except ImportError:
+			return set()
 
 		query = workflow_condition_query(condition.get("value"), doctype, user)
 		table = frappe.qb.DocType(doctype)

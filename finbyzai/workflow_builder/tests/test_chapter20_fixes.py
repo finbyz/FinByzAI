@@ -563,3 +563,34 @@ class TestBackfillReleasesTheWorkflowLock(IntegrationTestCase):
 		self.assertEqual(result["enrolled"], 45)
 		# 45 records at 20 per batch: committed after the 20th and 40th.
 		self.assertEqual(commit.call_count, 2)
+
+
+class TestLowFindings(IntegrationTestCase):
+	def test_portal_login_stops_on_an_unexpected_failure(self):
+		from types import SimpleNamespace
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import integrations
+
+		manager = SimpleNamespace(user_type="Website User", user="person@example.com")
+		with (
+			patch("customer_portal.utils.portal.get_current_customer_name", side_effect=RuntimeError("boom")),
+			patch.object(frappe, "log_error") as log_error,
+			patch.object(integrations, "_signal") as signal,
+		):
+			integrations.capture_customer_portal_login(manager)
+		log_error.assert_called_once()
+		signal.assert_not_called()
+
+	def test_in_segment_without_finbyzreach_matches_nobody(self):
+		import sys
+		from unittest.mock import patch
+
+		from finbyzai.workflow_builder import existing_enrollment
+		from finbyzai.workflow_builder.schema import evaluate_expression
+
+		expression = {"kind": "predicate", "field": "name", "operator": "in_segment", "value": "SEG-1"}
+		record = frappe._dict(doctype="Lead", name="LEAD-1")
+		with patch.dict(sys.modules, {"finbyzreach.segment_service": None}):
+			self.assertFalse(evaluate_expression(expression, record))
+			self.assertEqual(existing_enrollment._matching_rows("Lead", expression, "Administrator"), set())

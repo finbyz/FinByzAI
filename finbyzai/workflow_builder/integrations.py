@@ -213,7 +213,10 @@ def capture_customer_portal_login(login_manager=None) -> None:
 	except (ImportError, frappe.PermissionError, frappe.DoesNotExistError):
 		customer = None
 	except Exception:
+		# Only a missing portal, permission or Customer may fall through to the Contact
+		# and Lead events. An unexpected failure is logged and stops here.
 		frappe.log_error(title="Customer Portal workflow login event failed", message=frappe.get_traceback())
+		return
 	session_id = str(getattr(frappe.session, "sid", "") or frappe.generate_hash(length=20))
 	payload = {
 		"event_id": f"customer-portal:{session_id}",

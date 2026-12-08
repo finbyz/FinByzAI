@@ -1112,6 +1112,9 @@ def _calculate_numeric_adjustment(current: float, operation: str, amount: float)
 	raise AutomationError(_("Unsupported numeric adjustment operation."))
 
 
+NOTIFY_AUDIENCE_LIMIT = 500
+
+
 def _fixed_delay_due_at(config: dict, current=None):
 	current = current or now_datetime()
 	if str(config.get("duration_unit") or "") != "business_days":
@@ -1599,7 +1602,13 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 		if audience == "assigned":
 			recipients = frappe.get_all("ToDo", filters={"reference_type": record.doctype, "reference_name": record.name, "status": "Open"}, pluck="allocated_to", limit=500)
 		elif audience == "all":
-			recipients = frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, pluck="name", limit=500)
+			recipients = frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, pluck="name", limit=NOTIFY_AUDIENCE_LIMIT + 1)
+			if len(recipients) > NOTIFY_AUDIENCE_LIMIT:
+				# Keep the cap, but do not cut the audience silently.
+				frappe.logger("automation_runtime", allow_site=True).warning(
+					"Notify audience 'all' truncated to %s users in run %s", NOTIFY_AUDIENCE_LIMIT, run.name
+				)
+				recipients = recipients[:NOTIFY_AUDIENCE_LIMIT]
 		else:
 			recipients = [config.get("for_user")]
 		recipients = _enabled_user_names(recipients)

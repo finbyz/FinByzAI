@@ -1615,7 +1615,11 @@ def _add_goal_step_metrics(workflow_name: str, version: str, metrics: dict[str, 
 		.join(Run).on(Run.name == Token.run)
 		.join(Event).on(Event.run == Run.name)
 		.select(Token.node_id, Count(Run.name).distinct().as_("count"))
-		.where((Run.workflow == workflow_name) & (Run.workflow_version == version) & (Event.event_type == "RUN_GOAL_MET"))
+		.where(
+			(Run.workflow == workflow_name) & (Run.workflow_version == version) & (Event.event_type == "RUN_GOAL_MET")
+			# A step finished after the goal was met did not lead to it.
+			& (Token.completed_at <= Event.creation)
+		)
 		.groupby(Token.node_id)
 	).run(as_dict=True)
 	for row in rows:
