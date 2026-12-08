@@ -47,8 +47,13 @@ from .schema import (
 	resolve_value,
 )
 
+EMAIL_CHECK_UNKNOWN = "DNS_UNAVAILABLE"
+
+
 def _email_check_reason(email: str) -> str | None:
 	"""None when the address looks deliverable: valid syntax and a domain that accepts mail.
+
+	EMAIL_CHECK_UNKNOWN when DNS could not answer, so nothing can be said either way.
 
 	A mailbox cannot be confirmed without sending, so this stops at the domain's MX/A record.
 	"""
@@ -77,8 +82,10 @@ def _email_check_reason(email: str) -> str | None:
 	except dns.resolver.NXDOMAIN:
 		return "DOMAIN_NOT_FOUND"
 	except Exception:
-		# DNS temporarily unavailable: do not reject a syntactically valid address.
-		return None
+		# DNS temporarily unavailable (timeout, no nameservers, resolver missing): the
+		# address is neither proven nor disproven. Callers see EMAIL_CHECK_UNKNOWN and
+		# can branch on it; it is never reported as "valid" without the flag.
+		return EMAIL_CHECK_UNKNOWN
 
 
 def _mail_servers(domain: str) -> list[str]:
@@ -92,6 +99,27 @@ def _mail_servers(domain: str) -> list[str]:
 		return [str(record.exchange).rstrip(".") for record in sorted(answer, key=lambda record: record.preference)]
 	except dns.resolver.NoAnswer:
 		return [domain]
+
+
+def _public_address(host: str) -> str | None:
+	"""First IP of `host` when every address it resolves to is public, else None."""
+	import ipaddress
+	import socket
+
+	try:
+		infos = socket.getaddrinfo(host, 25, proto=socket.IPPROTO_TCP)
+	except (OSError, UnicodeError):
+		return None
+	addresses = []
+	for info in infos:
+		try:
+			ip = ipaddress.ip_address(info[4][0])
+		except ValueError:
+			return None
+		if not ip.is_global or ip.is_multicast:
+			return None
+		addresses.append(str(ip))
+	return addresses[0] if addresses else None
 
 
 def _mailbox_status(email: str, timeout: int = 8) -> str:
@@ -111,8 +139,13 @@ def _mailbox_status(email: str, timeout: int = 8) -> str:
 	except Exception:
 		return "unconfirmed"
 	for host in servers:
+		# The MX host comes from record data (often a public web form). Only probe public
+		# addresses, and connect to the checked IP so a second lookup cannot differ.
+		address = _public_address(host)
+		if not address:
+			continue
 		try:
-			with smtplib.SMTP(host, 25, timeout=timeout) as smtp:
+			with smtplib.SMTP(address, 25, timeout=timeout) as smtp:
 				smtp.ehlo_or_helo_if_needed()
 				smtp.mail(sender)
 				code, _message = smtp.rcpt(email)
@@ -131,7 +164,17 @@ def _mailbox_status(email: str, timeout: int = 8) -> str:
 def _email_verification(email: str, check_mailbox: bool = False) -> dict:
 	"""Syntax and domain check; with check_mailbox the mail server is asked about the mailbox too."""
 	reason = _email_check_reason(email)
-	result = {"email": email, "valid": reason is None, "reason": reason, "mailbox": "not_checked"}
+	unknown = reason == EMAIL_CHECK_UNKNOWN
+	# valid stays True when DNS was unreachable, so an outage never rejects a good
+	# address; `status` tells a workflow when the answer is only a guess.
+	status = "unknown" if unknown else ("valid" if reason is None else "invalid")
+	result = {
+		"email": email,
+		"valid": reason is None or unknown,
+		"status": status,
+		"reason": reason,
+		"mailbox": "not_checked",
+	}
 	if reason is None and check_mailbox:
 		result["mailbox"] = _mailbox_status(email)
 		if result["mailbox"] == "not_found":
@@ -1504,9 +1547,10 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 			assert_field_access(
 				target.doctype, store_field, permission_type="write", user=current_execution_user(), capability="assignment_scalar"
 			)
-			target.set(store_field, "Valid" if valid else "Invalid")
-			target.save(ignore_permissions=True)
-			result["stored_in"] = store_field
+			if result["status"] != "unknown":
+				target.set(store_field, "Valid" if valid else "Invalid")
+				target.save(ignore_permissions=True)
+				result["stored_in"] = store_field
 	elif node_type == "action.mark_communications_read":
 		check_execution_permission(record, "write")
 		updated = frappe.db.count("Communication", {"reference_doctype": record.doctype, "reference_name": record.name, "sent_or_received": "Received", "seen": 0})

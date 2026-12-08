@@ -56,7 +56,7 @@ NODE_OUTPUT_PATHS = {
 	"action.merge_contact": ["canonical_contact", "merged_contact", "kept", "copied", "matched_fields", "deleted"],
 	"action.unassign_record": ["closed_assignments"],
 	"action.create_note": ["note"],
-	"action.verify_email": ["email", "valid", "reason", "mailbox"],
+	"action.verify_email": ["email", "valid", "status", "reason", "mailbox"],
 	"action.mark_communications_read": ["updated"],
 	"action.remove_from_workflow": ["cancelled_runs", "target_workflow", "terminate_path"],
 	"action.complete_goal": ["goal", "terminate_path"],

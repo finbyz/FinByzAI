@@ -16,7 +16,9 @@ def _server(rcpt_codes):
 
 class TestEmailVerification(IntegrationTestCase):
 	def _status(self, rcpt_codes=None, error=None):
-		with patch.object(engine, "_mail_servers", return_value=["mx.example.test"]), patch(
+		with patch.object(engine, "_mail_servers", return_value=["mx.example.test"]), patch.object(
+			engine, "_public_address", return_value="93.184.216.34"
+		), patch(
 			"smtplib.SMTP", return_value=_server(rcpt_codes or [])
 		) as smtp:
 			if error:
@@ -53,3 +55,34 @@ class TestEmailVerification(IntegrationTestCase):
 		with patch.object(engine, "_mailbox_status") as probe, patch.object(engine, "_email_check_reason", return_value="DOMAIN_NOT_FOUND"):
 			self.assertEqual(engine._email_verification("kaho@nowhere.test", True)["mailbox"], "not_checked")
 		probe.assert_not_called()
+
+
+class TestEmailCheckSafety(IntegrationTestCase):
+	def test_dns_outage_is_reported_as_unknown_not_valid(self):
+		with patch.object(engine, "_email_check_reason", return_value=engine.EMAIL_CHECK_UNKNOWN):
+			result = engine._email_verification("kaho@example.test")
+		self.assertEqual(result["status"], "unknown")
+		self.assertTrue(result["valid"])
+
+	def test_definite_results_have_matching_status(self):
+		with patch.object(engine, "_email_check_reason", return_value=None):
+			self.assertEqual(engine._email_verification("kaho@example.test")["status"], "valid")
+		with patch.object(engine, "_email_check_reason", return_value="DOMAIN_NOT_FOUND"):
+			result = engine._email_verification("kaho@nowhere.test")
+		self.assertEqual((result["status"], result["valid"]), ("invalid", False))
+
+	def test_private_and_loopback_mail_hosts_are_never_probed(self):
+		import socket
+
+		for address in ("127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.9", "::1"):
+			with patch.object(socket, "getaddrinfo", return_value=[(0, 0, 0, "", (address, 25))]):
+				self.assertIsNone(engine._public_address("mx.example.test"), address)
+		with patch.object(socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("93.184.216.34", 25))]):
+			self.assertEqual(engine._public_address("mx.example.test"), "93.184.216.34")
+
+	def test_mailbox_probe_skips_a_private_mail_server(self):
+		with patch.object(engine, "_mail_servers", return_value=["internal.example.test"]), patch.object(
+			engine, "_public_address", return_value=None
+		), patch("smtplib.SMTP") as smtp:
+			self.assertEqual(engine._mailbox_status("kaho@example.test"), "unconfirmed")
+		smtp.assert_not_called()

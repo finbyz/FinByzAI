@@ -241,7 +241,7 @@ class TestAutomationSchema(IntegrationTestCase):
 		with patch("finbyzai.workflow_builder.engine._email_check_reason", return_value=None):
 			result = simulate_graph(graph, frappe._dict(doctype="Lead", name="LEAD-SIMULATION", email_id="valid@example.com"))
 		check, branch = result["path"][1:]
-		self.assertEqual(check["output"], {"email": "valid@example.com", "valid": True, "reason": None, "mailbox": "not_checked"})
+		self.assertEqual(check["output"], {"email": "valid@example.com", "valid": True, "status": "valid", "reason": None, "mailbox": "not_checked"})
 		self.assertEqual(branch["output"]["selected_handle"], "valid")
 
 	def test_transfer_patch_covers_every_workflow_doctype(self):

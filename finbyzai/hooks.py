@@ -112,6 +112,10 @@ after_migrate = ["finbyzai.install.after_migrate"]
 # }
 
 permission_query_conditions = {
+    "Automation Workflow": "finbyzai.workflow_builder.access.workflow_query_conditions",
+    "Automation Run": "finbyzai.workflow_builder.access.run_query_conditions",
+    "Automation Workflow Version": "finbyzai.workflow_builder.access.version_query_conditions",
+    "Automation Workflow Draft": "finbyzai.workflow_builder.access.draft_query_conditions",
     "AI Conversation": (
         "finbyzai.ai.doctype.ai_conversation.ai_conversation."
         "get_permission_query_conditions"
@@ -121,6 +125,8 @@ permission_query_conditions = {
 has_permission = {
     "Automation Workflow": "finbyzai.workflow_builder.access.has_permission",
     "Automation Workflow Draft": "finbyzai.workflow_builder.access.has_draft_permission",
+    "Automation Run": "finbyzai.workflow_builder.access.has_child_permission",
+    "Automation Workflow Version": "finbyzai.workflow_builder.access.has_child_permission",
     "AI Conversation": (
         "finbyzai.ai.doctype.ai_conversation.ai_conversation.has_permission"
     ),

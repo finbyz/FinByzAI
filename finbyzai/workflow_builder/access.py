@@ -41,9 +41,73 @@ def read_only(workflow, user=None) -> bool:
 	return bool(share and share.read and not share.write)
 
 
+READ_TYPES = {"read", "select", "print", "email", "export", "report"}
+
+
+def sees_all_workflows(user=None) -> bool:
+	"""Managers see every workflow; everyone else sees what they own or what is shared with them (WF-10)."""
+	user = user or frappe.session.user
+	return user == "Administrator" or bool(AUTOMATION_ROLES["deleter"].intersection(frappe.get_roles(user)))
+
+
+def can_read_workflow(workflow, user=None) -> bool:
+	user = user or frappe.session.user
+	if sees_all_workflows(user) or user == workflow.owner:
+		return True
+	share = _share(workflow, user)
+	return bool(share and share.read)
+
+
 def has_permission(doc, ptype, user=None, **kwargs):
 	# Frappe hooks can deny role-derived rights; DocShare still grants read/write.
-	return ptype in {"read", "select", "print", "email", "export", "report"} or not read_only(doc, user)
+	if ptype in READ_TYPES:
+		return can_read_workflow(doc, user)
+	return not read_only(doc, user)
+
+
+def workflow_query_conditions(user=None, doctype=None) -> str:
+	"""Hide other people's workflows from list views and reports."""
+	user = user or frappe.session.user
+	if sees_all_workflows(user):
+		return ""
+	quoted = frappe.db.escape(user)
+	return (
+		f"(`tabAutomation Workflow`.`owner` = {quoted} OR `tabAutomation Workflow`.`name` IN "
+		f"(SELECT `share_name` FROM `tabDocShare` WHERE `share_doctype` = 'Automation Workflow' "
+		f"AND `user` = {quoted} AND `read` = 1))"
+	)
+
+
+def _child_conditions(doctype: str, user=None) -> str:
+	user = user or frappe.session.user
+	if sees_all_workflows(user):
+		return ""
+	quoted = frappe.db.escape(user)
+	return (
+		f"`tab{doctype}`.`workflow` IN (SELECT `name` FROM `tabAutomation Workflow` WHERE `owner` = {quoted} "
+		f"UNION SELECT `share_name` FROM `tabDocShare` WHERE `share_doctype` = 'Automation Workflow' "
+		f"AND `user` = {quoted} AND `read` = 1)"
+	)
+
+
+def has_child_permission(doc, ptype, user=None, **kwargs):
+	"""Runs and versions follow their workflow for reading; other rights stay with the roles."""
+	if ptype not in READ_TYPES or not doc.get("workflow"):
+		return True
+	workflow = frappe.db.get_value("Automation Workflow", doc.workflow, ["name", "owner"], as_dict=True)
+	return True if not workflow else can_read_workflow(workflow, user)
+
+
+def run_query_conditions(user=None, doctype=None) -> str:
+	return _child_conditions("Automation Run", user)
+
+
+def version_query_conditions(user=None, doctype=None) -> str:
+	return _child_conditions("Automation Workflow Version", user)
+
+
+def draft_query_conditions(user=None, doctype=None) -> str:
+	return _child_conditions("Automation Workflow Draft", user)
 
 
 def has_draft_permission(doc, ptype, user=None, **kwargs):
