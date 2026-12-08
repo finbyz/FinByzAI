@@ -66,6 +66,31 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 				result = None
 		return result, native, urls
 
+	def test_marketing_email_without_unsubscribe_link_is_skipped_with_an_incident_not_failed(self):
+		run = SimpleNamespace(name="RUN-U", workflow="WF-U", record_doctype="Lead", record_name="LEAD-1")
+		config = {
+			"content_mode": "template", "email_template": "Welcome",
+			"recipient": {"kind": "literal", "value": "person@example.com"},
+			"subscription_topic": "Marketing E-Mails",
+		}
+		content = {"subject": "Hi", "message": "<p>No link here</p>", "raw_html": True,
+			"email_template": "Welcome", "email_type": "Marketing E-Mails"}
+		with (
+			patch("finbyzai.workflow_builder.external.external_actions_enabled", return_value=True),
+			patch("finbyzai.workflow_builder.external.resolve_email_content", return_value=content),
+			patch("finbyzreach.consent.policy_ready", return_value=True),
+			patch("finbyzreach.consent.email_policy", return_value=frappe._dict(available=True, consent_required=1)),
+			patch("finbyzai.workflow_builder.external._reach_recipient_exclusion", return_value=None),
+			patch("finbyzai.workflow_builder.external._native_email_recipient_exclusion", return_value=None),
+			patch("finbyzreach.subscription_preferences.address_urls", return_value={"unsubscribe_url": "https://example.com/u?x=1"}),
+			patch("finbyzai.workflow_builder.observability.record_incident") as incident,
+		):
+			result = queue_email(run, config, record={}, outputs={})
+		self.assertTrue(result["suppressed"])
+		self.assertIsNone(result["email_queue"])
+		self.assertEqual(incident.call_args.kwargs["error_code"], "UNSUBSCRIBE_MISSING")
+		self.assertEqual(incident.call_args.kwargs["run"], "RUN-U")
+
 	def test_marketing_email_is_skipped_for_an_unsubscribed_contact(self):
 		result, _native, urls = self._policy_email("Marketing E-Mails", consent_required=1, reach_reason="Unsubscribed")
 		self.assertTrue(result["suppressed"])
@@ -308,27 +333,6 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		self.assertEqual(html.count("https://example.com/unsubscribe?x=1"), 1)
 		self.assertNotIn('href="#"', html)
 		self.assertNotIn("email-preferences", html)
-
-	def test_marketing_email_without_unsubscribe_link_is_not_sent(self):
-		"""EM-11: the system adds no footer. A marketing email without its own link is refused."""
-		config = {
-			"content_mode": "inline",
-			"recipient": {"kind": "literal", "value": "person@example.com"},
-			"subscription_topic": "Stammtisch Newsletter",
-		}
-
-		def contents(_extra_context):
-			return {
-				"content_mode": "inline",
-				"subject": "Hallo",
-				"message": "<p>Hallo</p>",
-				"raw_html": False,
-				"email_template": None,
-			}
-
-		with self.assertRaises(AutomationError) as raised:
-			self._marketing_send(config, contents)
-		self.assertIn("unsubscribe link", str(raised.exception))
 
 	def test_link_language_follows_the_email_not_the_person(self):
 		"""CS-05: a French email links to the French pages, whatever language the record has."""

@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import now_datetime
+from frappe.utils import add_to_date, now_datetime
 
 from finbyzai.workflow_builder import engine, events, integrations
 from finbyzai.workflow_builder.api import signal_event
@@ -1116,28 +1116,30 @@ class TestAutomationEvents(IntegrationTestCase):
 		def count(doctype, filters=None):
 			if doctype == "Automation Trigger Subscription":
 				return 1
-			if doctype == "Automation Run" and (filters or {}).get("status") == "FAILED":
-				return 2
-			if doctype == "Automation Effect Ledger":
-				return 5
+			if doctype == "Automation Run":
+				return 1 if (filters or {}).get("modified") else 4
 			if doctype == "Automation Incident":
 				return 3
 			if doctype == "Automation Dead Letter":
 				return 4
 			return 0
 
-		active_run = SimpleNamespace(
-			name="RUN-ORPHAN",
-			workflow="MISSING-WORKFLOW",
-			workflow_version="MISSING-VERSION",
-			modified=frappe.utils.add_to_date(now_datetime(), minutes=-30),
-		)
+		def sql(query, values=None, *args, **kwargs):
+			if "FROM `tabAutomation Run` WHERE status = 'FAILED'" in query:
+				return [[2]]
+			if "LEFT JOIN" in query:
+				return [[1]]
+			if "tabAutomation Effect Ledger" in query:
+				return [[5]]
+			if "MIN(creation)" in query:
+				return [[None]]
+			return [[0]]
+
 		with (
 			patch.object(frappe, "get_list", return_value=[]),
-			patch.object(frappe, "get_all", return_value=[active_run]),
 			patch.object(frappe.db, "count", side_effect=count),
-			patch.object(frappe.db, "get_value", return_value=None),
-			patch.object(frappe.db, "exists", return_value=False),
+			patch.object(frappe.db, "sql", side_effect=sql),
+			patch.object(frappe.db, "get_value", return_value="Lead"),
 			patch.object(events, "int_setting", side_effect=lambda name, default: 24 if name == "health_failure_window_hours" else 15),
 			patch("frappe.utils.background_jobs.get_queue", return_value=SimpleNamespace(count=0)),
 			patch("frappe.utils.background_jobs.get_job_status", return_value=None),
@@ -1145,6 +1147,7 @@ class TestAutomationEvents(IntegrationTestCase):
 			health = events.runtime_health("WF-1")
 
 		self.assertFalse(health["healthy"])
+		self.assertEqual(health["runs"]["active"], 4)
 		self.assertEqual(health["runs"]["recent_failed"], 2)
 		self.assertEqual(health["runs"]["stale_active"], 1)
 		self.assertEqual(health["runs"]["orphaned_active"], 1)
@@ -1161,7 +1164,6 @@ class TestAutomationEvents(IntegrationTestCase):
 				"OPEN_DEAD_LETTERS",
 			}.issubset(health["reasons"])
 		)
-
 	def test_after_insert_subscription_enrolls_without_runtime_versions(self):
 		created = self._publish("Insert event")
 		test_subscriptions = [
@@ -1494,3 +1496,54 @@ class TestValueChangeMatching(IntegrationTestCase):
 
 	def test_non_matching_change_is_still_rejected(self):
 		self.assertFalse(events._value_change_matches({"qty": {"from": "0", "to": "5"}}, {"qty": {"before": 1, "after": 5}}))
+
+
+class TestRuntimeHealthScoping(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+
+	def _dead_event(self, doctype, *, processed_days_ago=0):
+		event = frappe.get_doc(
+			{
+				"doctype": "Automation Outbox Event",
+				"event_id": frappe.generate_hash(length=32),
+				"event_type": "ON_UPDATE",
+				"object_doctype": doctype,
+				"object_name": "X",
+				"status": "DEAD",
+				"error_code": "ValueError",
+			}
+		)
+		event.flags.ignore_links = True
+		event.insert(ignore_permissions=True)
+		frappe.db.set_value(
+			"Automation Outbox Event", event.name,
+			{"processed_at": add_to_date(now_datetime(), days=-processed_days_ago), "creation": add_to_date(now_datetime(), days=-40)},
+			update_modified=False,
+		)
+		return event
+
+	def test_a_dead_event_for_another_record_type_does_not_block_this_workflow(self):
+		frappe.db.delete("Automation Outbox Event", {"status": ["in", ["DEAD", "FAILED"]]})
+		self._dead_event("User")
+		workflow = create_workflow_record("Health scope", "Lead")["workflow"]
+		self.assertIn("OUTBOX_DEAD", events.runtime_health()["reasons"])
+		self.assertNotIn("OUTBOX_DEAD", events.runtime_health(workflow)["reasons"])
+
+	def test_death_window_uses_processed_at_not_creation(self):
+		frappe.db.delete("Automation Outbox Event", {"status": ["in", ["DEAD", "FAILED"]]})
+		self._dead_event("Lead", processed_days_ago=0)  # created 40 days ago, died just now
+		self.assertIn("OUTBOX_DEAD", events.runtime_health()["reasons"])
+		frappe.db.delete("Automation Outbox Event", {"status": "DEAD"})
+		self._dead_event("Lead", processed_days_ago=5)
+		self.assertNotIn("OUTBOX_DEAD", events.runtime_health()["reasons"])
+
+	def test_publish_is_not_blocked_by_the_workflows_own_failed_runs_or_incidents(self):
+		workflow = create_workflow_record("Health publish", "Lead")["workflow"]
+		with patch.object(frappe.db, "count", side_effect=lambda doctype, filters=None: 3 if doctype == "Automation Incident" else 0):
+			plain = events.runtime_health(workflow)
+			publish = events.runtime_health(workflow, for_publish=True)
+		self.assertIn("OPEN_INCIDENTS", plain["reasons"])
+		self.assertNotIn("OPEN_INCIDENTS", publish["reasons"])
+		self.assertIn("OPEN_INCIDENTS", publish["warnings"])

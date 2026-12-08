@@ -273,3 +273,52 @@ def run_scheduled_log_cleanup(force: bool = False) -> dict:
 		# Cleanup is still useful during the same rolling-deploy window.
 		pass
 	return {"ran": True, "completed_at": now, "counts": counts}
+
+
+def unsubscribe_gaps_in_published_workflows() -> list[dict]:
+	"""EM-11: published workflow emails that cannot be sent as marketing mail.
+
+	A marketing email must carry its own unsubscribe link. Versions published before
+	that rule can still hold such steps; their sends are now skipped with an incident.
+	Run with: bench --site <site> execute finbyzai.workflow_builder.maintenance.unsubscribe_gaps_in_published_workflows
+	"""
+	if "finbyzreach" not in frappe.get_installed_apps():
+		return []
+	import json
+
+	from finbyzreach.consent import email_has_unsubscribe
+
+	has_type_column = frappe.db.has_column("Email Template", "custom_email_type")
+	gaps = []
+	for workflow in frappe.get_all(
+		"Automation Workflow", filters={"status": "ACTIVE"}, fields=["name", "title", "active_version"]
+	):
+		graph_json = frappe.db.get_value("Automation Workflow Version", workflow.active_version, "graph_json")
+		try:
+			nodes = (json.loads(graph_json or "{}") or {}).get("nodes") or []
+		except (TypeError, ValueError):
+			continue
+		for node in nodes:
+			if not isinstance(node, dict) or node.get("type") != "action.send_email":
+				continue
+			config = node.get("config") or {}
+			template = config.get("email_template")
+			topic = str(config.get("subscription_topic") or "").strip()
+			if not topic and template and has_type_column:
+				topic = frappe.db.get_value("Email Template", template, "custom_email_type") or ""
+			if not topic or topic == "Transactional":
+				continue
+			problem = None
+			if config.get("content_mode") == "inline" or not template:
+				problem = "Quick email has no unsubscribe link"
+			else:
+				row = frappe.db.get_value("Email Template", template, ["use_html", "response_html", "response"], as_dict=True)
+				source = (row.response_html if row and row.use_html else (row.response if row else "")) or ""
+				if row and not email_has_unsubscribe(source):
+					problem = "Template has no unsubscribe link"
+			if problem:
+				gaps.append(
+					{"workflow": workflow.name, "title": workflow.title, "node": node.get("id"),
+					 "email_type": topic, "template": template, "problem": problem}
+				)
+	return gaps

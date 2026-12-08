@@ -1097,13 +1097,18 @@ def _policy_evaluation_snapshot() -> dict:
 	}
 
 
-def runtime_health(workflow_id: str | None = None) -> dict:
+def runtime_health(workflow_id: str | None = None, for_publish: bool = False) -> dict:
 	"""Return actionable runtime health, optionally scoped to one workflow.
 
-	The outbox and Redis queue are shared infrastructure and therefore remain
-	global. Runs, incidents, and dead letters are scoped when a workflow is passed.
+	With a workflow, the outbox checks look only at events of its record type and
+	the stale-effect check only at its own runs; the Redis queue stays global.
 	Historical terminal rows stay observable without keeping health red forever:
-	only failures inside the configured window are health-significant.
+	only failures inside the configured window are health-significant, measured
+	from when they died (`processed_at`), not from the event's creation.
+
+	for_publish: the workflow's own failed runs, incidents and dead letters do not
+	block, because republishing is the usual way to fix them. They are still
+	listed under "warnings".
 	"""
 	counts = {"PENDING": 0, "PROCESSING": 0, "PROCESSED": 0, "FAILED": 0, "DEAD": 0}
 	for row in frappe.get_list(
@@ -1118,12 +1123,6 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 		"Automation Outbox Event", {"status": "DEAD", "error_code": "UNSAFE_INTERNAL_SOURCE"}
 	)
 	counts["DEAD"] = max(counts["DEAD"] - quarantined, 0)
-	oldest = frappe.db.get_value(
-		"Automation Outbox Event",
-		{"status": ["in", ["PENDING", "FAILED"]]},
-		"creation",
-		order_by="creation asc",
-	)
 	queue_count = None
 	dispatcher_status = None
 	queue_available = True
@@ -1136,52 +1135,76 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 	except (RedisConnectionError, RedisTimeoutError, ConnectionError, TimeoutError):
 		queue_available = False
 	active_subscriptions = frappe.db.count("Automation Trigger Subscription", {"active": 1})
-	oldest_age = max(cint(time_diff_in_seconds(now_datetime(), oldest)), 0) if oldest else 0
 
 	workflow_filter = {"workflow": workflow_id} if workflow_id else {}
 	failure_window_hours = min(max(int_setting("health_failure_window_hours", 24), 1), 24 * 30)
 	failure_window_start = add_to_date(now_datetime(), hours=-failure_window_hours)
-	# Dead outbox events are terminal history. Like failed runs, only recent ones
-	# keep health red; older ones stay counted in "outbox" for the operator.
-	# Before this, five dead events from 08.10.2026 blocked every publish on UAT.
-	recent_dead = max(
-		frappe.db.count("Automation Outbox Event", {"status": "DEAD", "modified": [">=", failure_window_start]})
-		- frappe.db.count(
-			"Automation Outbox Event",
-			{
-				"status": "DEAD",
-				"error_code": "UNSAFE_INTERNAL_SOURCE",
-				"modified": [">=", failure_window_start],
-			},
-		),
-		0,
-	)
 	stale_after_minutes = min(max(int_setting("alert_queue_age_minutes", 15), 1), 24 * 60)
-	recent_failed = frappe.db.count(
-		"Automation Run",
-		{
-			**workflow_filter,
-			"status": "FAILED",
-			"modified": [">=", failure_window_start],
-		},
-	)
-	active_rows = frappe.get_all(
-		"Automation Run",
-		filters={**workflow_filter, "status": ["in", ["QUEUED", "RUNNING"]]},
-		fields=["name", "workflow", "workflow_version", "modified"],
-		limit_page_length=0,
-	)
 	stale_cutoff = add_to_date(now_datetime(), minutes=-stale_after_minutes)
-	stale_active = sum(1 for row in active_rows if row.modified and row.modified <= stale_cutoff)
-	stale_external_effects = frappe.db.count(
-		"Automation Effect Ledger",
-		{"status": ["in", ["PROCESSING", "STARTED"]], "modified": ["<=", stale_cutoff]},
+
+	# Outbox events are not tied to a workflow; scope them to its record type.
+	outbox_scope, outbox_values = "", []
+	if workflow_id:
+		primary_doctype = frappe.db.get_value("Automation Workflow", workflow_id, "primary_doctype")
+		if primary_doctype:
+			outbox_scope, outbox_values = " AND object_doctype = %s", [primary_doctype]
+	retrying = cint(
+		frappe.db.sql(
+			f"SELECT COUNT(*) FROM `tabAutomation Outbox Event` WHERE status = 'FAILED'{outbox_scope}",
+			outbox_values,
+		)[0][0]
 	)
-	orphaned_active = sum(
-		1
-		for row in active_rows
-		if not frappe.db.exists("Automation Workflow", row.workflow)
-		or not frappe.db.exists("Automation Workflow Version", row.workflow_version)
+	# Dead events are terminal history. `modified` is not touched when an event dies
+	# (writes use update_modified=False), so the window runs on processed_at.
+	recent_dead = cint(
+		frappe.db.sql(
+			"SELECT COUNT(*) FROM `tabAutomation Outbox Event` WHERE status = 'DEAD' "
+			"AND IFNULL(error_code, '') != 'UNSAFE_INTERNAL_SOURCE' "
+			f"AND COALESCE(processed_at, modified) >= %s{outbox_scope}",
+			[failure_window_start, *outbox_values],
+		)[0][0]
+	)
+	oldest = frappe.db.sql(
+		"SELECT MIN(creation) FROM `tabAutomation Outbox Event` WHERE status IN ('PENDING', 'FAILED')"
+		f"{outbox_scope}",
+		outbox_values,
+	)[0][0]
+	oldest_age = max(cint(time_diff_in_seconds(now_datetime(), oldest)), 0) if oldest else 0
+
+	# A republish cancels open runs with WF_VERSION_CHANGED. That is not a failure,
+	# and it used to block the next publish for a whole window.
+	recent_failed = cint(
+		frappe.db.sql(
+			"SELECT COUNT(*) FROM `tabAutomation Run` WHERE status = 'FAILED' "
+			"AND IFNULL(error_code, '') != 'WF_VERSION_CHANGED' AND modified >= %s"
+			+ (" AND workflow = %s" if workflow_id else ""),
+			[failure_window_start, *([workflow_id] if workflow_id else [])],
+		)[0][0]
+	)
+	active_statuses = ["QUEUED", "RUNNING"]
+	active = frappe.db.count("Automation Run", {**workflow_filter, "status": ["in", active_statuses]})
+	stale_active = frappe.db.count(
+		"Automation Run",
+		{**workflow_filter, "status": ["in", active_statuses], "modified": ["<=", stale_cutoff]},
+	)
+	# One query instead of two lookups per active run.
+	orphaned_active = cint(
+		frappe.db.sql(
+			"SELECT COUNT(*) FROM `tabAutomation Run` r "
+			"LEFT JOIN `tabAutomation Workflow` w ON w.name = r.workflow "
+			"LEFT JOIN `tabAutomation Workflow Version` v ON v.name = r.workflow_version "
+			"WHERE r.status IN ('QUEUED', 'RUNNING') AND (w.name IS NULL OR v.name IS NULL)"
+			+ (" AND r.workflow = %s" if workflow_id else ""),
+			[workflow_id] if workflow_id else [],
+		)[0][0]
+	)
+	stale_external_effects = cint(
+		frappe.db.sql(
+			"SELECT COUNT(*) FROM `tabAutomation Effect Ledger` l "
+			+ ("JOIN `tabAutomation Run` r ON r.name = l.run AND r.workflow = %s " if workflow_id else "")
+			+ "WHERE l.status IN ('PROCESSING', 'STARTED') AND l.modified <= %s",
+			[*([workflow_id] if workflow_id else []), stale_cutoff],
+		)[0][0]
 	)
 	incident_filters = {**workflow_filter, "status": "OPEN"}
 	dead_letter_filters = {**workflow_filter, "status": ["in", ["OPEN", "RETRYING"]]}
@@ -1191,14 +1214,15 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 	reasons = []
 	if not queue_available:
 		reasons.append("QUEUE_UNAVAILABLE")
-	if counts["FAILED"]:
+	if retrying:
 		reasons.append("OUTBOX_RETRYING")
 	if recent_dead:
 		reasons.append("OUTBOX_DEAD")
 	if oldest_age >= queue_age_limit:
 		reasons.append("OUTBOX_STALE")
+	own_history = []
 	if recent_failed:
-		reasons.append("RECENT_FAILED_RUNS")
+		own_history.append("RECENT_FAILED_RUNS")
 	if stale_active:
 		reasons.append("STALE_ACTIVE_RUNS")
 	if stale_external_effects:
@@ -1206,9 +1230,13 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 	if orphaned_active:
 		reasons.append("ORPHANED_ACTIVE_RUNS")
 	if open_incidents:
-		reasons.append("OPEN_INCIDENTS")
+		own_history.append("OPEN_INCIDENTS")
 	if open_dead_letters:
-		reasons.append("OPEN_DEAD_LETTERS")
+		own_history.append("OPEN_DEAD_LETTERS")
+	warnings = []
+	if for_publish and workflow_id:
+		warnings, own_history = own_history, []
+	reasons.extend(own_history)
 	return {
 		"enabled": automation_enabled(),
 		"workflow": workflow_id,
@@ -1221,7 +1249,7 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 		"dispatcher_status": dispatcher_status,
 		"queue_available": queue_available,
 		"runs": {
-			"active": len(active_rows),
+			"active": active,
 			"recent_failed": recent_failed,
 			"stale_active": stale_active,
 			"orphaned_active": orphaned_active,
@@ -1231,5 +1259,6 @@ def runtime_health(workflow_id: str | None = None) -> dict:
 		"open_incidents": open_incidents,
 		"open_dead_letters": open_dead_letters,
 		"reasons": reasons,
+		"warnings": warnings,
 		"healthy": not reasons,
 	}

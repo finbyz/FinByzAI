@@ -1071,7 +1071,7 @@ def runtime_preflight(workflow_id: str | None = None):
 		workers = 0
 	if not workers:
 		issues.append({"code": "NO_WORKERS", "message": _("No background workers are available.")})
-	health = events.runtime_health(workflow_id=workflow.name if workflow else None)
+	health = events.runtime_health(workflow_id=workflow.name if workflow else None, for_publish=True)
 	if not health["healthy"]:
 		issues.append(
 			{

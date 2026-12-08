@@ -398,7 +398,28 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 			unsubscribe_url in message or frappe.utils.escape_html(unsubscribe_url) in message
 		)
 		if subscription_topic != "Transactional" and not has_own_link:
-			raise AutomationError(_(UNSUBSCRIBE_MISSING))
+			# Not sent, but the run goes on: failing it here turned every already
+			# published workflow with such an email into a FAILED run. The skip is
+			# visible in the step output and as an incident for the operator.
+			reason = str(_(UNSUBSCRIBE_MISSING))
+			from .observability import record_incident
+
+			record_incident(
+				source_type="RUN", source_name=run.name, workflow=run.workflow, run=run.name,
+				error_code="UNSUBSCRIBE_MISSING", message=reason,
+			)
+			return {
+				"email_queue": None,
+				"communication": None,
+				"recipient": recipient,
+				"sender": sender or None,
+				"reply_to": reply_to or None,
+				"email_template": content.get("email_template"),
+				"content_hash": content.get("content_hash"),
+				"subscription_topic": subscription_topic or None,
+				"suppressed": True,
+				"suppression_reason": reason,
+			}
 	# Keep Communication and Email Queue atomic. Without the Communication link,
 	# a successfully delivered workflow email disappears from the record activity
 	# timeline; without the savepoint, a queueing failure could leave a false
