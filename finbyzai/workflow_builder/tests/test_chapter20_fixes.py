@@ -525,3 +525,16 @@ class TestCreateTodoStep(IntegrationTestCase):
 		self._step({"allocated_to": "Administrator"})
 		with self.assertRaises(AutomationError):
 			self._step({"allocated_to": "Administrator"})
+
+
+class TestTemplateFallbackIsLogged(IntegrationTestCase):
+	def test_bad_placeholder_keeps_text_and_logs(self):
+		from unittest.mock import MagicMock, patch
+
+		from finbyzai.workflow_builder.engine import _render_record_text
+
+		logger = MagicMock()
+		with patch.object(frappe, "logger", return_value=logger):
+			text = _render_record_text("Hello {{ doc.name ", frappe._dict(name="X"))
+		self.assertEqual(text, "Hello {{ doc.name ")
+		logger.warning.assert_called_once()

@@ -1771,6 +1771,38 @@ class TestAutomationAuthoring(IntegrationTestCase):
 			self.assertEqual(frappe.db.get_value("Automation Run Token", token_name, "status"), "READY")
 			enqueue.assert_called()
 
+	def test_timers_of_a_paused_workflow_do_not_starve_other_workflows(self):
+		def waiting_run(title):
+			lead = frappe.get_doc({"doctype": "Lead", "first_name": title}).insert()
+			created = create_workflow_record(title, "Lead")
+			graph = created["graph"]
+			graph["nodes"].extend([
+				{"id": "delay", "type": "delay.fixed", "type_version": 1, "config": {"seconds": 60}},
+				{"id": "end", "type": "end.complete", "type_version": 1, "config": {}},
+			])
+			graph["edges"] = [
+				{"id": "edge-1", "source": "trigger-1", "source_handle": "default", "target": "delay"},
+				{"id": "edge-2", "source": "delay", "source_handle": "default", "target": "end"},
+			]
+			save_workflow_draft(created["workflow"], 0, graph)
+			publish_workflow(created["workflow"], 1)
+			run_name = enroll(created["workflow"], "Lead", lead.name, source="MANUAL", occurrence_key=title)
+			for node in ("trigger-1", "delay"):
+				execute_token(frappe.db.get_value("Automation Run Token", {"run": run_name, "node_id": node}, "name"))
+			timer = frappe.db.get_value("Automation Timer", {"run": run_name, "status": "ACTIVE"}, "name")
+			return created["workflow"], run_name, timer
+
+		paused_workflow, _paused_run, paused_timer = waiting_run("Paused starve")
+		_active_workflow, active_run, active_timer = waiting_run("Active starve")
+		frappe.db.set_value("Automation Timer", paused_timer, "due_at", "2000-01-01 00:00:00")
+		frappe.db.set_value("Automation Timer", active_timer, "due_at", "2000-01-02 00:00:00")
+		frappe.db.set_value("Automation Workflow", paused_workflow, "status", "PAUSED")
+		# Batch of one: the older paused timer used to take the only slot on every tick.
+		with patch.object(engine, "int_setting", side_effect=lambda name, default: 1 if name == "timer_batch_size" else default):
+			self.assertEqual(release_due_timers(), 1)
+		self.assertEqual(frappe.db.get_value("Automation Timer", active_timer, "status"), "RELEASED")
+		self.assertEqual(frappe.db.get_value("Automation Timer", paused_timer, "status"), "ACTIVE")
+
 	def test_fixed_delay_uses_durable_timer(self):
 		lead = frappe.get_doc({"doctype": "Lead", "first_name": "Timer Test"}).insert()
 		created = create_workflow_record("Timer workflow", "Lead")

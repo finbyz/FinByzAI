@@ -292,8 +292,12 @@ def _render_record_text(value, record) -> str:
 		return text
 	try:
 		return frappe.render_template(text, {"doc": record})
-	except Exception:
-		# A bad placeholder must not fail the run; keep the text as typed.
+	except Exception as exc:
+		# A bad placeholder must not fail the run; keep the text as typed. Say so in the
+		# log, or a user later receives a literal "{{ doc.x }}" and nobody can tell why.
+		frappe.logger("automation_runtime", allow_site=True).warning(
+			"Template text kept as typed (%s: %s): %.200s", type(exc).__name__, exc, text
+		)
 		return text
 
 
