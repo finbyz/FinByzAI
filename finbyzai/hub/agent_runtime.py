@@ -184,7 +184,7 @@ def _may_run(row) -> bool:
 	return bool(frappe.has_permission("AI Function", "read", row.ai_function))
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist(methods=["GET", "POST"])  # Desk frappe.xcall sends POST
 def button_automations(doctype: str) -> list[dict[str, Any]]:
 	"""Automations that show a Run button for `doctype` and that the user may run."""
 	rows = frappe.get_all(
@@ -252,7 +252,7 @@ def run_in_background(automation: str, names: list[str], key: str) -> None:
 	_set_progress(key, state)
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist(methods=["GET", "POST"])  # Desk frappe.xcall sends POST
 def bulk_status(key: str) -> dict[str, Any]:
 	return frappe.cache.get_value(f"{PROGRESS_KEY}:{key}") or {}
 
