@@ -129,7 +129,10 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 			patch("finbyzreach.consent.email_policy", return_value=policy),
 			patch("finbyzreach.consent.suppressed_addresses", return_value={}),
 			patch("finbyzreach.consent._", side_effect=lambda value: value),
-			patch.object(frappe.db, "get_value", return_value=status),
+			patch.object(
+				frappe.db, "get_value",
+				return_value=frappe._dict(status=status, confirmation_expires_on=None) if status else None,
+			),
 			patch("finbyzreach.email_marketing.test_recipient_exclusion",
 				return_value="Unsubscribed" if status == "Unsubscribed" and email_type != "Transactional" else None),
 			patch("finbyzai.workflow_builder.external._native_email_recipient_exclusion", return_value=None),
