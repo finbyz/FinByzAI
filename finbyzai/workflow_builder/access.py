@@ -90,6 +90,19 @@ def _child_conditions(doctype: str, user=None) -> str:
 	)
 
 
+def scoped_query_conditions(user=None, doctype=None) -> str:
+	"""Rows that belong to a workflow follow that workflow's read access.
+
+	For the doctypes with a `workflow` link (incidents, dead letters, audit events and so on).
+	A row with no workflow is system-wide, so it stays visible.
+	"""
+	user = user or frappe.session.user
+	if sees_all_workflows(user) or not doctype:
+		return ""
+	table = f"`tab{doctype}`.`workflow`"
+	return f"({table} IS NULL OR {table} = '' OR {_child_conditions(doctype, user)})"
+
+
 def has_child_permission(doc, ptype, user=None, **kwargs):
 	"""Runs and versions follow their workflow for reading; other rights stay with the roles."""
 	if ptype not in READ_TYPES or not doc.get("workflow"):

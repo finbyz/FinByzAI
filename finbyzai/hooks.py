@@ -111,6 +111,26 @@ after_migrate = ["finbyzai.install.after_migrate"]
 # 	"Event": "frappe.desk.doctype.event.event.has_permission",
 # }
 
+# Doctypes with a `workflow` link. Their rows follow read access to that workflow (WF-10),
+# so an Operator or Viewer cannot list incidents or dead letters of a workflow they cannot open.
+WORKFLOW_SCOPED_DOCTYPES = [
+	"Automation AI Attempt",
+	"Automation Audit Event",
+	"Automation Backfill Job",
+	"Automation Dead Letter",
+	"Automation Enrollment Decision",
+	"Automation Enrollment Ledger",
+	"Automation Human Approval",
+	"Automation Inbound Webhook",
+	"Automation Incident",
+	"Automation Metric Daily",
+	"Automation Policy Evaluation",
+	"Automation Schedule",
+	"Automation Suppression Rule",
+	"Automation Trigger Match",
+	"Automation Workflow Comment",
+]
+
 permission_query_conditions = {
     "Automation Workflow": "finbyzai.workflow_builder.access.workflow_query_conditions",
     "Automation Run": "finbyzai.workflow_builder.access.run_query_conditions",
@@ -121,6 +141,9 @@ permission_query_conditions = {
         "get_permission_query_conditions"
     ),
 }
+permission_query_conditions.update(
+	{doctype: "finbyzai.workflow_builder.access.scoped_query_conditions" for doctype in WORKFLOW_SCOPED_DOCTYPES}
+)
 
 has_permission = {
     "Automation Workflow": "finbyzai.workflow_builder.access.has_permission",
@@ -131,6 +154,9 @@ has_permission = {
         "finbyzai.ai.doctype.ai_conversation.ai_conversation.has_permission"
     ),
 }
+has_permission.update(
+	{doctype: "finbyzai.workflow_builder.access.has_child_permission" for doctype in WORKFLOW_SCOPED_DOCTYPES}
+)
 
 # Workflow history intentionally keeps the original DocType/name after a source
 # record is deleted. These audit and runtime rows must not become artificial
