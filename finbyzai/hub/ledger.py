@@ -114,7 +114,8 @@ def _provider_of(model: str | None) -> str | None:
 
 def price_call(model: str | None, tokens: dict[str, int], cost: float | None) -> tuple[float | None, str]:
 	"""(cost, cost_source) for one call. Never a made-up 0: an unknown price stays None."""
-	if cost is not None:
+	# a provider that does not know the model reports 0 for real tokens: that is no price, not free
+	if cost is not None and (flt(cost) > 0 or not any(tokens.values())):
 		return flt(cost, 9), "Provider"
 	if not model:
 		return None, "Unknown"

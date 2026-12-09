@@ -1,4 +1,5 @@
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -52,6 +53,14 @@ class TestLedger(IntegrationTestCase):
 	def test_provider_cost_wins(self):
 		call = ledger.log_call(source="Other", model="openai/gpt-4o-mini", input_tokens=10, output_tokens=5, cost=0.5)
 		self.assertEqual((call.cost, call.cost_source, call.total_tokens), (0.5, "Provider", 15))
+
+	def test_provider_cost_of_zero_for_real_tokens_is_no_price(self):
+		tokens = {"input_tokens": 1000, "output_tokens": 1000, "cache_read_tokens": 0, "cache_write_tokens": 0}
+		cost, source = ledger.price_call("openrouter/openai/gpt-4.1-mini", tokens, 0.0)
+		self.assertEqual(source, "LiteLLM table")
+		self.assertGreater(cost, 0)
+		self.assertEqual(ledger.price_call("openrouter/zz/unknown-model", tokens, 0.0), (None, "Unknown"))
+		self.assertEqual(ledger.price_call("x", dict.fromkeys(tokens, 0), 0.0), (0.0, "Provider"))
 
 	def test_custom_price_then_litellm_then_unknown(self):
 		frappe.get_doc(
@@ -185,3 +194,15 @@ class TestFlowUsage(IntegrationTestCase):
 		)[0]
 		self.assertEqual((row.calls, row.input_tokens), (2, 15))
 		self.assertAlmostEqual(row.cost, 0.3)
+
+
+class TestMissedUsage(IntegrationTestCase):
+	def test_sweeper_collects_each_ended_session_once(self):
+		agent = make_agent()
+		session = frappe.get_doc({"doctype": "Flow Session", "agent": agent}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{"doctype": "Flow Run", "session": session.name, "status": "Completed", "input": "x"}
+		).insert(ignore_permissions=True)
+		with patch.object(usage, "collect_session_usage", return_value=2) as collect:
+			self.assertEqual(usage.collect_missed_usage(), 2)
+		collect.assert_called_once_with(session.name)

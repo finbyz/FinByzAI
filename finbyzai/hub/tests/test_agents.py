@@ -201,3 +201,25 @@ class TestAgentConversion(IntegrationTestCase):
 		)
 		with self.assertRaisesRegex(frappe.ValidationError, "image, audio or file"):
 			agent_conversion._check_one_shot(doc)
+
+
+class TestModelCredentials(IntegrationTestCase):
+	def test_empty_flow_key_falls_back_to_the_llm_provider_key(self):
+		from finbyzai.ai.doctype.llm import llm as llm_module
+
+		provider = SimpleNamespace(api_base=None, get_password=lambda *a, **k: " old-key ")
+		with (
+			patch.object(frappe.db, "get_value", return_value=1),
+			patch.object(flow_bridge, "litellm_kwargs", return_value={"model": "m", "api_key": None}),
+			patch.object(frappe, "get_doc", return_value=provider),
+		):
+			self.assertEqual(llm_module.model_credentials("m", "OpenRouter"), ("old-key", None))
+
+	def test_flow_key_wins_when_it_is_set(self):
+		from finbyzai.ai.doctype.llm import llm as llm_module
+
+		with (
+			patch.object(frappe.db, "get_value", return_value=1),
+			patch.object(flow_bridge, "litellm_kwargs", return_value={"model": "m", "api_key": "flow-key"}),
+		):
+			self.assertEqual(llm_module.model_credentials("m", "OpenRouter"), ("flow-key", None))

@@ -65,6 +65,29 @@ def collect_session_usage(session: str, flow_run: str | None = None, *, client=N
 	return len(rows)
 
 
+def collect_missed_usage(days: int = 2, limit: int = 50) -> int:
+	"""Hourly: collect usage for runs that ended without the Flow Run hook queueing it, for
+	example a Flow server that started on code without the hook. Safe to repeat: a row is
+	never written twice. Returns how many AI Calls were written."""
+	since = add_days(nowdate(), -days)
+	run = frappe.qb.DocType("Flow Run")
+	sessions = (
+		frappe.qb.from_(run)
+		.select(run.session)
+		.where(run.status.isin(ENDED) & (run.modified >= since))
+		.groupby(run.session)
+		.limit(limit)
+		.run(pluck=True)
+	)
+	written = 0
+	for session in sessions:
+		try:
+			written += collect_session_usage(session)
+		except Exception:
+			frappe.log_error(title="Collect missed usage failed", reference_doctype="Flow Session", reference_name=session)
+	return written
+
+
 def last_logged_seq(session: str) -> int:
 	from frappe.query_builder.functions import Max
 

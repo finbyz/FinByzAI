@@ -29,7 +29,10 @@ def model_credentials(llm_name, llm_provider):
 
 	if frappe.db.get_value("Flow Model", llm_name, "enabled"):
 		kwargs = flow_bridge.litellm_kwargs(llm_name)
-		return _clean_api_key(kwargs.get("api_key")), kwargs.get("api_base")
+		api_key = _clean_api_key(kwargs.get("api_key"))
+		if api_key:
+			return api_key, kwargs.get("api_base")
+		# Flow has the model but no key yet: the old LLM Provider key keeps the agent working
 	provider = frappe.get_doc("LLM Provider", llm_provider)
 	return _clean_api_key(provider.get_password("api_key", raise_exception=False)), provider.api_base or None
 

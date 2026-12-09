@@ -299,6 +299,7 @@ scheduler_events = {
 		"finbyzai.hub.channels.outbox.process_due",
 	],
 	"hourly": [
+		"finbyzai.hub.usage.collect_missed_usage",
 		"finbyzai.hub.usage.rebuild_daily",
 		"finbyzai.hub.mcp.sync_all",
 		"finbyzai.hub.engines.refresh_spend",
