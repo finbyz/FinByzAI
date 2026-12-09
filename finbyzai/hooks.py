@@ -16,6 +16,7 @@ on_session_creation = "finbyzai.workflow_builder.integrations.capture_customer_p
 # include js, css files in header of desk.html
 # app_include_css = "/assets/finbyzai/css/finbyzai.css"
 # app_include_js = "/assets/finbyzai/js/finbyzai.js"
+app_include_js = ["/assets/finbyzai/js/agent_automation_buttons.js"]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/finbyzai/css/finbyzai.css"
@@ -69,7 +70,22 @@ on_session_creation = "finbyzai.workflow_builder.integrations.capture_customer_p
 # before_install = "finbyzai.install.before_install"
 after_install = "finbyzai.install.after_install"
 
-after_migrate = ["finbyzai.install.after_migrate"]
+after_migrate = ["finbyzai.install.after_migrate", "finbyzai.hub.setup.after_migrate"]
+
+# Frappe Flow (FinByzAI hub)
+# --------------------------
+# the probe agent and trigger sync only with `finbyzai_hub_probe` in site config
+flow_agents = ["finbyzai.hub.probe.agents"]
+flow_tools = [
+	"finbyzai.hub.probe.hub_probe_echo",
+	"finbyzai.hub.probe.hub_probe_server_time",
+	"finbyzai.workflow_builder.flow_tools.enroll_in_workflow",
+	"finbyzai.hub.email_tool.send_email",
+]
+flow_triggers = ["finbyzai.hub.probe.triggers"]
+finbyzai_runtime_tools = ["finbyzai.hub.probe.runtime_tool_source", "finbyzai.hub.mcp.runtime_tool_source"]
+finbyzai_prompts = ["finbyzai.hub.builtin_functions.prompts"]
+finbyzai_functions = ["finbyzai.hub.builtin_functions.functions"]
 
 # Uninstallation
 # ------------
@@ -190,11 +206,35 @@ fp_form_submitted = ["finbyzai.workflow_builder.integrations.capture_fp_form_sub
 
 doc_events = {
 	"*": {
+		"before_insert": "finbyzai.hub.ledger.stamp_ai_source",
+		"before_save": "finbyzai.hub.ledger.stamp_ai_source",
 		"after_insert": "finbyzai.workflow_builder.events.capture_after_insert",
 		"on_update": [
 			"finbyzai.workflow_builder.events.capture_on_update",
 			"finbyzai.workflow_builder.integrations.capture_web_form_submission",
 		],
+	},
+	"Flow Run": {
+		"on_update": [
+			"finbyzai.hub.usage.on_flow_run_update",
+			"finbyzai.hub.channels.outbox.on_flow_run_update",
+		],
+	},
+	"Comment": {
+		"after_insert": "finbyzai.hub.channels.handoff.relay_staff_comment",
+	},
+	# keep the save-time "does anything listen to this doctype" check current
+	"Automation Trigger Subscription": {
+		"after_insert": "finbyzai.workflow_builder.listeners.on_subscription_change",
+		"on_update": "finbyzai.workflow_builder.listeners.on_subscription_change",
+	},
+	"Automation Timer": {
+		"after_insert": "finbyzai.workflow_builder.listeners.on_timer_change",
+		"on_update": "finbyzai.workflow_builder.listeners.on_timer_change",
+	},
+	"Automation Run": {
+		"after_insert": "finbyzai.workflow_builder.listeners.on_run_change",
+		"on_update": "finbyzai.workflow_builder.listeners.on_run_change",
 	},
 	"Call Log": {
 		"after_insert": "finbyzai.workflow_builder.integrations.capture_aircall_inbound_call",
@@ -253,14 +293,23 @@ scheduler_events = {
 		"finbyzai.workflow_builder.engine.recover_orphaned_active_runs",
 		"finbyzai.workflow_builder.engine.release_due_timers",
 		"finbyzai.workflow_builder.engine.dispatch_ready_tokens",
+		"finbyzai.workflow_builder.flow_steps.expire_flow_waits",
 		"finbyzai.workflow_builder.bulk.dispatch_ready_backfills",
 		"finbyzai.workflow_builder.bulk.dispatch_due_schedules",
+		"finbyzai.hub.channels.outbox.process_due",
 	],
 	"hourly": [
+		"finbyzai.hub.usage.rebuild_daily",
+		"finbyzai.hub.mcp.sync_all",
+		"finbyzai.hub.engines.refresh_spend",
+		"finbyzai.workflow_builder.listeners.prune",
 		"finbyzai.ai.doctype.knowledge_base.knowledge_base.process_queued_knowledge_bases",
 		"finbyzai.workflow_builder.integrations.capture_abandoned_shopping_carts",
 		"finbyzai.workflow_builder.maintenance.run_scheduled_log_cleanup",
 		"finbyzai.workflow_builder.approvals.expire_due_approvals",
+	],
+	"daily": [
+		"finbyzai.hub.sitemap.sync_all",
 	],
 }
 
@@ -362,4 +411,8 @@ fixtures = [
 
 website_route_rules = [
 	{"from_route": "/workflow/<path:app_path>", "to_route": "workflow"},
+	{"from_route": "/ai/<path:app_path>", "to_route": "ai"},
 ]
+
+# the chat widget calls the public API from the origins of its public keys
+before_request = ["finbyzai.hub.api_keys.set_cors"]

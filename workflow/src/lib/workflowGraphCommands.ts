@@ -148,8 +148,33 @@ export function catalogNode(item: NodeCatalogItem, id: string, position: Positio
   }
 }
 
+export type AIChoicePath = { handle: string; label: string; description?: string }
+
+export function aiChoicePaths(config: Record<string, unknown>): AIChoicePath[] {
+	return Array.isArray(config.paths) ? config.paths.filter(
+		(path): path is AIChoicePath => Boolean(path && typeof path.handle === 'string' && path.handle),
+	) : []
+}
+
+export function hubOutputHandles(node: WorkflowNode) {
+	const success = { handle: 'success', label: 'Success' }
+	const failure = { handle: 'failure', label: 'Failed' }
+	if (node.type === 'action.flow_agent') return [
+		success, { handle: 'failed', label: 'Failed' }, { handle: 'denied', label: 'Denied' },
+		{ handle: 'timed_out', label: 'Timed out' },
+	]
+	if (node.type === 'action.ai_function') return [
+		success, { handle: 'low_confidence', label: 'Low confidence' }, failure,
+	]
+	if (node.type === 'action.ai_choice') return [
+		...aiChoicePaths(node.config).map(({ handle, label }) => ({ handle, label: label || handle })),
+		{ handle: 'uncertain', label: 'Uncertain' }, failure,
+	]
+	return undefined
+}
+
 export function canUseDefaultOutput(node?: WorkflowNode): boolean {
-	return Boolean(node && !node.type.startsWith('condition.') && !['action.ai_generate', 'action.ai_support_agent', 'action.human_approval'].includes(node.type) && (node.type !== 'delay.until_event' || (node.type_version >= 2 && !node.config.branch_on_timeout)) && !['end.complete', 'action.delete_record', 'action.go_to'].includes(node.type))
+	return Boolean(node && !hubOutputHandles(node) && !node.type.startsWith('condition.') && !['action.ai_generate', 'action.ai_support_agent', 'action.human_approval'].includes(node.type) && (node.type !== 'delay.until_event' || (node.type_version >= 2 && !node.config.branch_on_timeout)) && !['end.complete', 'action.delete_record', 'action.go_to'].includes(node.type))
 }
 
 export function workflowNodeSourceHandles(node?: WorkflowNode): string[] {
@@ -166,6 +191,8 @@ export function workflowNodeSourceHandles(node?: WorkflowNode): string[] {
 	if (node.type === 'action.ai_generate') return ['success', 'low_confidence', 'failure']
 	if (node.type === 'action.ai_support_agent') return ['respond', 'handoff', 'failure']
 	if (node.type === 'action.human_approval') return ['approved', 'rejected']
+	const hubOutputs = hubOutputHandles(node)
+	if (hubOutputs) return hubOutputs.map(({ handle }) => handle)
 	return ['default']
 }
 
@@ -182,7 +209,26 @@ export function workflowNodeContinuationHandle(node?: WorkflowNode): string | un
 	if (node.type === 'action.ai_generate') return 'success'
 	if (node.type === 'action.ai_support_agent') return 'respond'
 	if (node.type === 'action.human_approval') return 'approved'
+	if (node.type === 'action.flow_agent' || node.type === 'action.ai_function') return 'success'
+	if (node.type === 'action.ai_choice') return aiChoicePaths(node.config)[0]?.handle || 'uncertain'
 	return undefined
+}
+
+export function upgradeHubDefaultEdges(graph: WorkflowGraph): WorkflowGraph {
+	const nodesById = new Map(graph.nodes.map((node) => [node.id, node]))
+	let changed = false
+	const edges = graph.edges.map((edge) => {
+		if (edge.source_handle !== 'default') return edge
+		const node = nodesById.get(edge.source)
+		if (!node || !hubOutputHandles(node)) return edge
+		const handle = workflowNodeContinuationHandle(node)
+		if (!handle || graph.edges.some((existing) =>
+			existing.source === edge.source && existing.source_handle === handle
+		)) return edge
+		changed = true
+		return { ...edge, source_handle: handle }
+	})
+	return changed ? { ...graph, edges } : graph
 }
 
 export function reachableWorkflowNodeIds(graph: WorkflowGraph): Set<string> {

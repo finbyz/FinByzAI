@@ -858,6 +858,32 @@ def _queue_token(token_name: str) -> None:
 	)
 
 
+def _agent_automation_limit_hit(workflow_name: str, record_key: str, limits: dict, skip: tuple[str, ...] = ()) -> str | None:
+	"""Check limits under the workflow row lock held by enroll(), which serializes
+	enrolments of one workflow. (frappe.get_all takes no for_update; it was passed here
+	before and failed on every enrolment.)"""
+	now = now_datetime()
+	base = {"workflow": workflow_name}
+
+	def at_limit(filters, limit):
+		return len(frappe.get_all(
+			"Automation Run", filters={**base, **filters}, pluck="name",
+			limit_page_length=limit,
+		)) >= limit
+
+	debounce = max(cint(limits.get("debounce_seconds")), 0)
+	if debounce and at_limit({"record_key": record_key, "creation": [">", add_to_date(now, seconds=-debounce)]}, 1):
+		return "AUTOMATION_DEBOUNCED"
+	max_runs = max(cint(limits.get("max_runs_per_hour")), 0)
+	if max_runs and at_limit({"creation": [">", add_to_date(now, hours=-1)]}, max_runs):
+		return "AUTOMATION_RATE_LIMIT"
+	max_open = max(cint(limits.get("max_concurrent_runs")), 0)
+	# a person who picks records and presses Run chooses the load; "concurrency" may be skipped
+	if max_open and "concurrency" not in skip and at_limit({"status": ["not in", sorted(RUN_TERMINAL_STATUSES)]}, max_open):
+		return "AUTOMATION_CONCURRENCY_LIMIT"
+	return None
+
+
 def enroll(
 	workflow_name: str,
 	record_doctype: str,
@@ -869,6 +895,7 @@ def enroll(
 	require_active_version: bool = False,
 	causation_id: str | None = None,
 	recursion_depth: int = 0,
+	skip_limits: tuple[str, ...] = (),
 	event_topic: str | None = None,
 	event_payload: dict | None = None,
 ) -> str | None:
@@ -972,6 +999,14 @@ def enroll(
 				reason_code="PREVIOUS_RUN_ACTIVE", evidence={"previous_run": previous.run, "status": previous_status}, trace_id=trace_id,
 			)
 			return None
+	limits = settings.get("agent_automation_limits")
+	if isinstance(limits, dict) and (reason := _agent_automation_limit_hit(workflow.name, _record_key(record_doctype, record_name), limits, skip_limits)):
+		record_enrollment_decision(
+			workflow=workflow.name, workflow_version=version.name, record_doctype=record_doctype,
+			record_name=record_name, source=source, occurrence_key=occurrence_key, decision="REJECTED",
+			reason_code=reason, evidence={}, trace_id=trace_id,
+		)
+		return None
 	if reenrollment not in {"NEVER", "AFTER_COMPLETION", "ALWAYS"}:
 		raise AutomationError(_("Published workflow has an invalid re-enrollment policy."))
 	from .commerce import event_context
@@ -1661,11 +1696,44 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 	return result
 
 
+def _send_key(ledger) -> str | None:
+	try:
+		return json.loads(ledger.result_json or "{}").get("_send_key")
+	except (ValueError, TypeError, AttributeError):
+		return None
+
+
+def _external_result(ledger, output: dict) -> str:
+	key = _send_key(ledger)
+	return json.dumps({**output, "_send_key": key} if key else output, default=str)
+
+
+def _claim_send_key(ledger_name: str, node_type: str, payload: dict) -> str:
+	"""Commit the resolved delivery claim before queuing mail or contacting a provider."""
+	from .external import AutomationUnknownCommitError
+
+	ledger = frappe.get_doc("Automation Effect Ledger", ledger_name, for_update=True)
+	if ledger.status != "PROCESSING" or _send_key(ledger):
+		raise AutomationUnknownCommitError(_("This send already has a claim; verify delivery before retrying."))
+	# effect_key includes the run, node ID and occurrence. Deliberate new
+	# occurrences can send again while a retry always uses the same step identity.
+	key = frappe.utils.sha256_hash(canonical_json([ledger.effect_key, node_type, payload]))
+	ledger.result_json = json.dumps({"_send_key": key})
+	ledger.save(ignore_permissions=True)
+	if frappe.in_test:
+		frappe.db.savepoint(EXTERNAL_FINALIZE_SAVEPOINT)
+	else:
+		frappe.db.commit()
+	return key
+
+
 def _schedule_external_action(run, token, node) -> dict:
 	request_payload = {"type": node["type"], "config": node.get("config") or {}, "record_key": run.record_key}
 	ledger, completed = _claim_effect(run, token, node, request_payload, initial_status="PENDING")
 	if completed:
-		return {"status": "COMPLETE", "output": json.loads(ledger.result_json or "{}")}
+		output = json.loads(ledger.result_json or "{}")
+		output.pop("_send_key", None)
+		return {"status": "COMPLETE", "output": output}
 	if ledger.status == "UNKNOWN_COMMIT":
 		raise AutomationError(_("External effect has an unknown delivery state and requires operator reconciliation."))
 	frappe.enqueue(
@@ -2143,6 +2211,9 @@ def _finish_or_continue(run, token, graph: dict, result: dict) -> None:
 		if not record_deleted:
 			_timeline_note(run.record_doctype, run.record_name, _("Completed workflow {0}.").format(_workflow_title(run.workflow)))
 		_resolve_subflow_if_any(run)
+		from finbyzai.hub.agent_runtime import on_run_completed
+
+		on_run_completed(run)
 		return
 	run.status = "RUNNING"
 	run.save(ignore_permissions=True)
@@ -2926,9 +2997,10 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 				workflow_settings=parse_object(version.settings_json or {}, "workflow settings"),
 				node_id=str(node.get("id") or token.node_id),
 				token_name=token.name,
+				claim_send=lambda payload: _claim_send_key(ledger.name, node["type"], payload),
 			)
 	except Exception as exc:
-		from .external import AutomationUnknownCommitError
+		from .external import AutomationSendRefusedError, AutomationUnknownCommitError
 
 		# Acquire locks to record failure
 		run = frappe.get_doc("Automation Run", run.name, for_update=True)
@@ -2937,7 +3009,12 @@ def execute_external_effect(ledger_name: str, token_name: str) -> None:
 		if ledger.status != "PROCESSING":
 			return
 
-		if isinstance(exc, AutomationUnknownCommitError):
+		uncertain_send = (
+			_send_key(ledger)
+			and node["type"] not in ROLLBACK_SAFE_EXTERNAL_NODE_TYPES
+			and not isinstance(exc, (AutomationTransientError, AutomationSendRefusedError))
+		)
+		if isinstance(exc, AutomationUnknownCommitError) or uncertain_send:
 			# Same bookkeeping as the stale sweeper, so the run shows why it waits and an
 			# incident and dead letter exist now, not only after 15 minutes.
 			_quarantine_unknown_commit(ledger, str(exc))
@@ -3003,11 +3080,14 @@ DELIVERED_FINISH_RETRIES = 3
 
 def _persist_delivered_result(ledger_name: str, result: dict) -> None:
 	"""Store the provider result on the ledger and make it durable (still PROCESSING)."""
+	# The send claim stays on the ledger, so a retry cannot send the same message again.
+	key = _send_key(frappe._dict(result_json=frappe.db.get_value("Automation Effect Ledger", ledger_name, "result_json")))
+	payload = {"delivered": True, "result": result}
 	frappe.db.set_value(
 		"Automation Effect Ledger",
 		ledger_name,
 		"result_json",
-		json.dumps({"delivered": True, "result": result}, default=str),
+		json.dumps({**payload, "_send_key": key} if key else payload, default=str),
 	)
 	if frappe.in_test:
 		# Tests own the wrapping transaction: move the rollback point past the write.
@@ -3095,7 +3175,7 @@ def _record_external_success(run_name, token_name, ledger_name, attempt_name, gr
 		return
 
 	ledger.status = "COMPLETED"
-	ledger.result_json = json.dumps(result.get("output") or {}, default=str)
+	ledger.result_json = _external_result(ledger, result.get("output") or {})
 	ledger.completed_at = now_datetime()
 	ledger.save(ignore_permissions=True)
 
@@ -3161,7 +3241,7 @@ def _record_external_finalize_failure(ledger_name, token_name, attempt_name, nod
 def _quarantine_unknown_commit(ledger, message: str, extra: dict | None = None) -> None:
 	"""Mark an effect UNKNOWN_COMMIT and leave the operator the reason, run state and an incident."""
 	ledger.status = "UNKNOWN_COMMIT"
-	ledger.result_json = json.dumps({"error": message, **(extra or {})})
+	ledger.result_json = _external_result(ledger, {"error": message, **(extra or {})})
 	ledger.save(ignore_permissions=True)
 	token_name = frappe.db.get_value(
 		"Automation Run Token",
@@ -3403,6 +3483,8 @@ def release_event_waiters(
 		raise AutomationError(_("Event topic is required."))
 	if payload is not None and not isinstance(payload, dict):
 		raise AutomationError(_("Event payload must be a JSON object."))
+	if event_topic == "channel.reply" and not (record_doctype and record_name):
+		raise AutomationError(_("A channel reply must identify its enrolled record."))
 	row_limit = min(max(cint(limit), 1), 500)
 	timer_names: list[str] = []
 
@@ -3800,7 +3882,7 @@ def reconcile_external_effect(ledger_name: str, resolution: str) -> dict:
 	if resolution == "DELIVERED":
 		result = {"operator_reconciled": True, "resolution": "DELIVERED"}
 		ledger.status = "COMPLETED"
-		ledger.result_json = json.dumps(result)
+		ledger.result_json = _external_result(ledger, result)
 		ledger.completed_at = now_datetime()
 		ledger.save(ignore_permissions=True)
 		token.status = "READY"
@@ -4237,7 +4319,12 @@ def simulate_graph(graph: dict, record, *, start_node_id: str | None = None, exe
 				recipients = [config.get("for_user")]
 			recipients = _enabled_user_names(recipients)
 			entry["output"] = {"for_user": recipients[0] if len(recipients) == 1 else None, "recipients": recipients, "recipient_count": len(recipients)}
-		elif node["type"] in {"action.ai_generate", "action.ai_support_agent"}:
+		elif node["type"] == "action.mcp_tool":
+			entry["status"] = "REQUIRES_LIVE_TEST"
+			entry["note"] = _("Outside MCP servers are not called during simulation.")
+			entry["output"] = {"status": "not_executed"}
+			outputs[current] = entry["output"]
+		elif node["type"] in {"action.ai_generate", "action.ai_support_agent", "action.flow_agent", "action.ai_function", "action.ai_choice"}:
 			entry["status"] = "REQUIRES_AI_TEST"
 			entry["confidence"] = "unknown"
 			entry["note"] = _("AI outcomes are not guessed during deterministic simulation. Use Test AI on this step to run an explicitly confirmed billable test.")

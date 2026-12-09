@@ -313,6 +313,11 @@ def _merge_native_wait_events(existing: list, current: list) -> list[dict]:
 
 
 def _capture(doc, event_type: str) -> None:
+	from .listeners import is_listening
+
+	# no query for a doctype that no workflow, wait or run listens to
+	if frappe.flags.in_install or frappe.flags.in_migrate or not is_listening(doc.doctype):
+		return
 	if (
 		frappe.flags.in_install
 		or frappe.flags.in_migrate

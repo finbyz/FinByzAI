@@ -12,7 +12,7 @@ import {
   useRef,
 } from 'react'
 import { call, mutationEnvelope, WorkflowApiError } from '../lib/api'
-import { arrangeWorkflowGraph, canonicalValue, catalogNode, createWorkflowClipboard, insertWorkflowNode, pasteWorkflowClipboard, relocateWorkflowNode, relocateWorkflowNodeToPlacement, removeWorkflowNodes, replaceWorkflowTrigger, sameExecutionGraph, suggestedNodePlacement, upgradeLegacyIfElseBranches, workflowSectionNodeIds, type NodePlacement, type WorkflowClipboardPayload } from '../lib/workflowGraphCommands'
+import { arrangeWorkflowGraph, canonicalValue, catalogNode, createWorkflowClipboard, insertWorkflowNode, pasteWorkflowClipboard, relocateWorkflowNode, relocateWorkflowNodeToPlacement, removeWorkflowNodes, replaceWorkflowTrigger, sameExecutionGraph, suggestedNodePlacement, upgradeHubDefaultEdges, upgradeLegacyIfElseBranches, workflowSectionNodeIds, type NodePlacement, type WorkflowClipboardPayload } from '../lib/workflowGraphCommands'
 import type {
   LiveTestOptions,
   NodeCatalogItem,
@@ -505,7 +505,7 @@ export function WorkflowProvider({ workflowId, children }: { workflowId: string;
 			localStorage.removeItem(recoveryKey(response.draft.draft_revision))
 		}
 	  }
-	  const upgradedGraph = upgradeLegacyIfElseBranches(graph)
+	  const upgradedGraph = upgradeHubDefaultEdges(upgradeLegacyIfElseBranches(graph))
 	  const upgradedLegacyBranches = upgradedGraph !== graph
 	  graph = upgradedGraph
 	  recovered = recovered || upgradedLegacyBranches

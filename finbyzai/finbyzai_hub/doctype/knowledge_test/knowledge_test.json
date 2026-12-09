@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "knowledge_base",
+  "agent",
+  "question",
+  "column_break_1",
+  "must_refuse",
+  "expected_facts",
+  "expected_url"
+ ],
+ "fields": [
+  {
+   "fieldname": "knowledge_base",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Knowledge Base",
+   "options": "Flow Knowledge Base"
+  },
+  {
+   "description": "Use the agent's knowledge bases instead of one base",
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Agent",
+   "options": "Flow Agent"
+  },
+  {
+   "fieldname": "question",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Question",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   "fieldname": "must_refuse",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Must Say It Does Not Know"
+  },
+  {
+   "description": "One fact per line. The answer must contain each.",
+   "fieldname": "expected_facts",
+   "fieldtype": "Small Text",
+   "label": "Expected Facts"
+  },
+  {
+   "description": "The answer must cite this link",
+   "fieldname": "expected_url",
+   "fieldtype": "Data",
+   "label": "Expected Link"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "Knowledge Test",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "question",
+ "track_changes": 0
+}

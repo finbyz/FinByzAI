@@ -1,0 +1,190 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:agent",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "agent",
+  "engine",
+  "owner_user",
+  "column_break_1",
+  "grounding_mode",
+  "budget",
+  "channels_allowed",
+  "notes",
+  "section_embed",
+  "widget_enabled",
+  "widget_key",
+  "widget_run_as",
+  "widget_tools",
+  "column_break_embed",
+  "widget_title",
+  "widget_greeting",
+  "widget_consent",
+  "widget_handoff",
+  "widget_gateway",
+  "widget_snippet"
+ ],
+ "fields": [
+  {
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Flow Agent",
+   "options": "Flow Agent",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "The app that owns this agent",
+   "fieldname": "engine",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Engine"
+  },
+  {
+   "fieldname": "owner_user",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Owner",
+   "options": "User"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   "default": "Off",
+   "fieldname": "grounding_mode",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Grounding",
+   "options": "Off\nPrefer\nStrict"
+  },
+  {
+   "fieldname": "budget",
+   "fieldtype": "Link",
+   "label": "Budget",
+   "options": "AI Budget"
+  },
+  {
+   "description": "One channel per line. Empty means none.",
+   "fieldname": "channels_allowed",
+   "fieldtype": "Small Text",
+   "label": "Channels Allowed"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "section_embed",
+   "fieldtype": "Tab Break",
+   "label": "Embed"
+  },
+  {
+   "description": "Visitors on the allowed origins can chat with this agent. Only the agent's own narrow tools are available to them.",
+   "fieldname": "widget_enabled",
+   "fieldtype": "Check",
+   "label": "Chat Widget On"
+  },
+  {
+   "fieldname": "widget_key",
+   "fieldtype": "Link",
+   "label": "Public Key",
+   "options": "AI API Key"
+  },
+  {
+   "description": "A named service user with only the roles the agent's tools need. Never an administrator.",
+   "fieldname": "widget_run_as",
+   "fieldtype": "Link",
+   "label": "Visitor Chats Run As",
+   "options": "User"
+  },
+  {
+   "description": "One Flow tool name per line. Every tool on the agent must be listed here, and none may be a general create, update or delete tool.",
+   "fieldname": "widget_tools",
+   "fieldtype": "Small Text",
+   "label": "Tools Visitors May Use"
+  },
+  {
+   "fieldname": "column_break_embed",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "widget_title",
+   "fieldtype": "Data",
+   "label": "Panel Title"
+  },
+  {
+   "fieldname": "widget_greeting",
+   "fieldtype": "Small Text",
+   "label": "Greeting"
+  },
+  {
+   "description": "Shown under the input, like: By chatting you agree that we store this conversation.",
+   "fieldname": "widget_consent",
+   "fieldtype": "Small Text",
+   "label": "Consent Line"
+  },
+  {
+   "description": "Needs a Channel Gateway named in the field below.",
+   "fieldname": "widget_handoff",
+   "fieldtype": "Check",
+   "label": "Talk To A Person"
+  },
+  {
+   "fieldname": "widget_gateway",
+   "fieldtype": "Link",
+   "label": "Hand-off Gateway",
+   "options": "Channel Gateway"
+  },
+  {
+   "fieldname": "widget_snippet",
+   "fieldtype": "HTML",
+   "label": "Snippet and Preview"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "AI Agent Profile",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "FinByzAI User"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

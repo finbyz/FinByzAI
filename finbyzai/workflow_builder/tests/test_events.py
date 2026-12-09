@@ -6,7 +6,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 
-from finbyzai.workflow_builder import engine, events, integrations
+from finbyzai.workflow_builder import engine, events, integrations, registry
 from finbyzai.workflow_builder.api import signal_event
 from finbyzai.workflow_builder.authoring import (
 	create_workflow_record,
@@ -14,7 +14,7 @@ from finbyzai.workflow_builder.authoring import (
 	publish_workflow,
 	save_workflow_draft,
 )
-from finbyzai.workflow_builder.errors import AutomationTransientError
+from finbyzai.workflow_builder.errors import AutomationError, AutomationTransientError
 
 
 class TestAutomationEvents(IntegrationTestCase):
@@ -30,6 +30,14 @@ class TestAutomationEvents(IntegrationTestCase):
 		self.runtime_allowed = patch.object(engine, "workflow_runtime_allowed", return_value=True)
 		self.runtime_allowed.start()
 		self.addCleanup(self.runtime_allowed.stop)
+
+	def test_channel_reply_is_a_wait_only_event(self):
+		self.assertIn("channel.reply", {event["topic"] for event in registry.business_event_catalog("Lead", "wait")})
+		self.assertNotIn("channel.reply", {event["topic"] for event in registry.business_event_catalog("Lead", "trigger")})
+
+	def test_channel_reply_requires_an_enrolled_record(self):
+		with self.assertRaises(AutomationError):
+			engine.release_event_waiters("channel.reply", {"conversation": "test"})
 
 	def _publish(self, title: str, trigger_type: str = "trigger.document_insert") -> dict:
 		created = create_workflow_record(title, "Lead", trigger_type=trigger_type)

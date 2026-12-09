@@ -1,0 +1,84 @@
+import re
+
+import frappe
+from frappe import _
+from frappe.model.document import Document
+
+ORIGIN = re.compile(r"^https?://[a-z0-9.-]+(:\d+)?$", re.IGNORECASE)
+
+
+class AIAPIKey(Document):
+	def before_insert(self):
+		from finbyzai.hub import api_keys
+
+		key_id, secret, secret_hash = api_keys.new_credentials(self.key_type)
+		self.key_id, self.secret_hash = key_id, secret_hash
+		self.flags.full_key = f"{key_id}.{secret}" if secret else key_id
+
+	def after_insert(self):
+		self.show_key_once()
+
+	def validate(self):
+		if not self.is_new() and (self.has_value_changed("key_id") or self.has_value_changed("secret_hash")):
+			frappe.throw(_("The key cannot be changed. Make a new key, or use Rotate Secret."))
+		self.check_origins()
+		self.check_public()
+		self.check_owner_rights()
+
+	def on_update(self):
+		from finbyzai.hub import api_keys
+
+		api_keys.clear_cors_cache()
+
+	def on_trash(self):
+		from finbyzai.hub import api_keys
+
+		api_keys.clear_cors_cache()
+
+	def check_origins(self):
+		for origin in (self.allowed_origins or "").splitlines():
+			if origin.strip() and not ORIGIN.match(origin.strip()):
+				frappe.throw(_("{0} is not an origin. Write it like https://www.example.com, with no path.").format(origin))
+			if origin.strip().lower().startswith("http://") and "localhost" not in origin and "127.0.0.1" not in origin:
+				frappe.throw(_("{0}: allowed origins must use https.").format(origin))
+
+	def check_public(self):
+		if self.key_type != "Public":
+			return
+		self.scope_run_function = self.scope_read_runs = 0
+		self.scope_chat = 1
+		if len(self.allowed_agents) != 1 or self.allowed_functions:
+			frappe.throw(_("A public key reaches exactly one agent and no AI Function."))
+		if not (self.allowed_origins or "").strip():
+			frappe.throw(_("A public key needs at least one allowed origin."))
+
+	def check_owner_rights(self):
+		"""A key only narrows its owner's rights: the owner must be able to read everything listed."""
+		for row in self.allowed_agents:
+			if not frappe.has_permission("Flow Agent", "read", row.agent, user=self.owner_user):
+				frappe.throw(_("{0} cannot read the agent {1}, so the key cannot reach it.").format(self.owner_user, row.agent))
+		for row in self.allowed_functions:
+			if not frappe.has_permission("AI Function", "read", row.function, user=self.owner_user):
+				frappe.throw(_("{0} cannot read the AI Function {1}, so the key cannot reach it.").format(self.owner_user, row.function))
+
+	def show_key_once(self):
+		full_key = self.flags.full_key
+		if full_key and not frappe.flags.in_test:
+			frappe.msgprint(
+				_("Copy the key now. It is not shown again:<br><code>{0}</code>").format(full_key),
+				title=_("API Key"),
+			)
+
+	@frappe.whitelist()
+	def rotate_secret(self):
+		"""A new secret for a secret key. The old one stops working at once."""
+		from finbyzai.hub import api_keys
+
+		self.check_permission("write")
+		if self.key_type != "Secret":
+			frappe.throw(_("A public key has no secret."))
+		_key_id, secret, secret_hash = api_keys.new_credentials("Secret")
+		self.db_set("secret_hash", secret_hash)
+		self.flags.full_key = f"{self.key_id}.{secret}"
+		self.show_key_once()
+		return self.flags.full_key if frappe.flags.in_test else None

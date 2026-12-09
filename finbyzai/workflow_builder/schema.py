@@ -41,6 +41,10 @@ ABANDONED_CART_MAX_HOURS = 24 * 90
 ABANDONED_CART_UNITS = {"hours": 1, "days": 24}
 
 
+def ai_choice_handles(config: dict) -> list[str]:
+	return [str(path.get("handle")) for path in (config.get("paths") or []) if isinstance(path, dict) and path.get("handle")]
+
+
 def abandoned_cart_threshold_hours(config: Any) -> int:
 	"""Return the validated cart-idle threshold represented by an event config."""
 	config = config if isinstance(config, dict) else {}
@@ -1138,7 +1142,7 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 		source_type = node_map[source].get("type")
 		handle = edge.get("source_handle")
 		handle = handle if isinstance(handle, str) else ""
-		if isinstance(source_type, str) and source_type in {"condition.if_else", "condition.random_split", "condition.switch", "condition.deduplicate", "delay.until_event", "action.ai_generate", "action.ai_support_agent", "action.human_approval"}:
+		if isinstance(source_type, str) and source_type in {"condition.if_else", "condition.random_split", "condition.switch", "condition.deduplicate", "delay.until_event", "action.ai_generate", "action.ai_support_agent", "action.human_approval", "action.flow_agent", "action.ai_function", "action.ai_choice", "action.mcp_tool"}:
 			branch_handles.setdefault(source, set()).add(handle)
 			counts = branch_handle_counts.setdefault(source, {})
 			counts[handle] = counts.get(handle, 0) + 1
@@ -1156,6 +1160,10 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 			"action.ai_generate": {"success", "low_confidence", "failure"},
 			"action.ai_support_agent": {"respond", "handoff", "failure"},
 			"action.human_approval": {"approved", "rejected"},
+			"action.flow_agent": {"success", "failed", "denied", "timed_out"},
+			"action.ai_function": {"success", "low_confidence", "failure"},
+			"action.mcp_tool": {"success", "failure"},
+			"action.ai_choice": set(ai_choice_handles(config)) | {"uncertain", "failure"},
 		}.get(node_type)
 		if node_type == "delay.until_event" and cint(node.get("type_version") or 1) >= 2:
 			expected = {"event", "timeout"} if cint(config.get("branch_on_timeout")) else {"default"}
@@ -1186,6 +1194,10 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 						node_id=node_id,
 					)
 				)
+		if publish and node_type == "action.flow_agent" and "failed" not in handles:
+			issues.append(_issue("AI_PATHS_INCOMPLETE", "Connect the failed path before publishing", node_id=node_id))
+		if publish and node_type == "action.ai_choice" and "uncertain" not in handles:
+			issues.append(_issue("AI_PATHS_INCOMPLETE", "Connect the uncertain path before publishing", node_id=node_id))
 		if publish and node_type == "action.human_approval" and not {"approved", "rejected"}.issubset(handles):
 			issues.append(_issue("APPROVAL_PATHS_INCOMPLETE", "Connect approved and rejected paths before publishing", node_id=node_id))
 		if any(count > 1 for count in branch_handle_counts.get(node_id, {}).values()):
@@ -1217,6 +1229,14 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 			issues.append(_issue("INVALID_BRANCH_COUNT", "This branch supports at most two outgoing paths", node_id=node_id))
 		elif isinstance(node_type, str) and node_type in {"action.ai_generate", "action.ai_support_agent"} and outgoing > 3:
 			issues.append(_issue("INVALID_BRANCH_COUNT", "This AI action supports at most three outgoing paths", node_id=node_id))
+		elif node_type == "action.flow_agent" and outgoing > 4:
+			issues.append(_issue("INVALID_BRANCH_COUNT", "Run Flow agent supports at most four outgoing paths", node_id=node_id))
+		elif node_type == "action.ai_function" and outgoing > 3:
+			issues.append(_issue("INVALID_BRANCH_COUNT", "AI Function supports at most three outgoing paths", node_id=node_id))
+		elif node_type == "action.mcp_tool" and outgoing > 2:
+			issues.append(_issue("INVALID_BRANCH_COUNT", "Call MCP tool supports at most two outgoing paths", node_id=node_id))
+		elif node_type == "action.ai_choice" and outgoing > len(ai_choice_handles(node.get("config") or {})) + 2:
+			issues.append(_issue("INVALID_BRANCH_COUNT", "AI choice has more connections than paths", node_id=node_id))
 		elif node_type == "action.human_approval" and outgoing > 2:
 			issues.append(_issue("INVALID_BRANCH_COUNT", "Human approval supports approved and rejected paths", node_id=node_id))
 		elif node_type == "condition.switch" and outgoing > len((node.get("config") or {}).get("cases") or []) + 1:
@@ -1225,7 +1245,7 @@ def validate_graph(graph_value: Any, *, primary_doctype: str | None = None, publ
 			issues.append(_issue("END_HAS_EDGE", "End nodes cannot have outgoing edges", node_id=node_id))
 		elif node_type == "action.delete_record" and outgoing:
 			issues.append(_issue("DELETE_HAS_EDGE", "Delete-record nodes cannot have outgoing edges", node_id=node_id))
-		elif (not isinstance(node_type, str) or node_type not in {"condition.if_else", "condition.random_split", "condition.switch", "condition.deduplicate", "delay.until_event", "action.ai_generate", "action.ai_support_agent", "action.human_approval", "end.complete", "action.delete_record"}) and outgoing > 1:
+		elif (not isinstance(node_type, str) or node_type not in {"condition.if_else", "condition.random_split", "condition.switch", "condition.deduplicate", "delay.until_event", "action.ai_generate", "action.ai_support_agent", "action.human_approval", "action.flow_agent", "action.ai_function", "action.ai_choice", "action.mcp_tool", "end.complete", "action.delete_record"}) and outgoing > 1:
 			issues.append(_issue("TOO_MANY_OUTGOING", "Node supports at most one outgoing edge", node_id=node_id))
 		if node_id == start_id and incoming[node_id]:
 			issues.append(_issue("START_HAS_INCOMING", "Start node cannot have incoming edges", node_id=node_id))

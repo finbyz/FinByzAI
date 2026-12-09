@@ -1,6 +1,7 @@
 import type { DocTypeCatalogItem, FieldCatalogResponse, LinkSearchResult, MetadataPermissionType } from '../types'
 
 const API_ROOT = '/api/method/finbyzai.workflow_builder.api'
+const HUB_ROOT = '/api/method/finbyzai.hub.api'
 
 export class WorkflowApiError extends Error {
   status: number
@@ -88,6 +89,16 @@ async function request<T>(url: URL, args: Record<string, unknown>, mutation: boo
 
 export async function call<T>(method: string, args: Record<string, unknown> = {}, mutation = false, signal?: AbortSignal): Promise<T> {
   return request<T>(new URL(`${API_ROOT}.${method}`, window.location.origin), args, mutation, signal)
+}
+
+/** Any whitelisted method by its dotted path, for engine pages. A GET unless `write` is true. */
+export async function method<T>(path: string, args: Record<string, unknown> = {}, write = false): Promise<T> {
+  return request<T>(new URL(`/api/method/${encodeURIComponent(path)}`, window.location.origin), args, write)
+}
+
+/** A whitelisted hub method (Studio's server side). Reads are GET, writes are POST with the CSRF token. */
+export async function hub<T>(method: string, args: Record<string, unknown> = {}, mutation = false, signal?: AbortSignal): Promise<T> {
+  return request<T>(new URL(`${HUB_ROOT}.${method}`, window.location.origin), args, mutation, signal)
 }
 
 export function mutationEnvelope(

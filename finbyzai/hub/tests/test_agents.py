@@ -1,0 +1,203 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from finbyzai.ai.agent import agent_service
+from finbyzai.hub import email_tool, flow_bridge
+
+EMAIL = "hub-email-test@example.com"
+
+
+class TestSendEmail(IntegrationTestCase):
+	def make_contact(self):
+		return frappe.get_doc(
+			{"doctype": "Contact", "first_name": "Hub Email Test", "email_ids": [{"email_id": EMAIL, "is_primary": 1}]}
+		).insert()
+
+	def test_send_once_per_key(self):
+		contact = self.make_contact()
+		first = email_tool.deliver("Contact", contact.name, subject="Hello", body="<p>Hi</p>", send_key="k1")
+		self.assertEqual(first["status"], "sent")
+		self.assertEqual(first["recipients"], [EMAIL])
+		self.assertTrue(frappe.db.exists("Communication", first["communication"]))
+		again = email_tool.deliver("Contact", contact.name, subject="Hello", body="<p>Hi</p>", send_key="k1")
+		self.assertEqual(again["status"], "already sent")
+		self.assertEqual(frappe.db.count("Communication", {"reference_name": contact.name, "subject": "Hello"}), 1)
+
+	def test_unsubscribed_is_skipped(self):
+		contact = self.make_contact()
+		frappe.get_doc({"doctype": "Email Unsubscribe", "email": EMAIL, "global_unsubscribe": 1}).insert(
+			ignore_permissions=True
+		)
+		result = email_tool.deliver("Contact", contact.name, subject="Hello", body="Hi")
+		self.assertEqual(result["status"], "not sent")
+		self.assertEqual(result["skipped"], [EMAIL])
+
+	def test_needs_template_or_body(self):
+		contact = self.make_contact()
+		with self.assertRaises(frappe.ValidationError):
+			email_tool.deliver("Contact", contact.name, subject="Only a subject")
+
+	def test_tool_asks_for_confirmation(self):
+		self.assertTrue(email_tool.send_email.requires_confirmation)
+		self.assertNotIn("ctx", email_tool.send_email.parameters.get("properties", {}))
+
+
+class TestAgentShim(IntegrationTestCase):
+	def test_flow_input_joins_named_inputs(self):
+		text = agent_service._flow_input("Write a post", {"topic": "ERP", "tone": "", "company_name": "X"})
+		self.assertEqual(text, "Write a post\n\nTopic:\nERP\n\nCompany Name:\nX")
+
+	def test_wait_returns_output_and_fails_on_failed_run(self):
+		def fake_value(status, output="", error=""):
+			real = frappe.db.get_value
+
+			def get_value(doctype, *args, **kwargs):
+				if doctype == "Flow Run":
+					return frappe._dict(status=status, output=output, error=error)
+				return real(doctype, *args, **kwargs)
+
+			return get_value
+
+		with (
+			patch.object(flow_bridge, "start_agent_run", return_value=SimpleNamespace(name="run-1")),
+			patch("frappe.db.get_value", side_effect=fake_value("Completed", "the answer")),
+		):
+			self.assertEqual(flow_bridge.run_agent_and_wait("some_agent", "hi"), "the answer")
+		with (
+			patch.object(flow_bridge, "start_agent_run", return_value=SimpleNamespace(name="run-2")),
+			patch("frappe.db.get_value", side_effect=fake_value("Failed", error="boom")),
+		):
+			with self.assertRaises(frappe.ValidationError):
+				flow_bridge.run_agent_and_wait("some_agent", "hi")
+		with (
+			patch.object(flow_bridge, "start_agent_run", return_value=SimpleNamespace(name="run-3")),
+			patch("frappe.db.get_value", side_effect=fake_value("Paused")),
+		):
+			with self.assertRaises(flow_bridge.RunNotFinished):
+				flow_bridge.run_agent_and_wait("some_agent", "hi")
+
+	def test_flow_mapping_needs_a_service_user(self):
+		agent = frappe.db.get_value("AI Agent", {"ai_function": ("is", "not set")}, "name")
+		flow_agent = frappe.db.get_value("Flow Agent", {}, "name")
+		if not (agent and flow_agent):
+			self.skipTest("needs an AI Agent and a Flow Agent")
+		doc = frappe.get_doc("AI Agent", agent)
+		doc.flow_agent = flow_agent
+		doc.flow_run_as = "Administrator"
+		with self.assertRaises(frappe.ValidationError):
+			doc.validate()
+
+
+class TestAgentConversion(IntegrationTestCase):
+	def test_placeholders_become_jinja(self):
+		from finbyzai.hub.agent_conversion import to_jinja
+
+		self.assertEqual(to_jinja("Title: {title}\nJSON like {{\"a\": 1}}"), "Title: {{ title }}\nJSON like {{ '{' }}\"a\": 1{{ '}' }}")
+		from finbyzai.hub.functions import render
+
+		self.assertEqual(render(to_jinja('{{"a": {x}}}'), {"x": 2}), '{"a": 2}')
+
+	def test_convert_and_link_one_shot_agent(self):
+		from finbyzai.hub import agent_conversion
+		from finbyzai.hub.tests.test_flow_bridge import make_model
+		from finbyzai.hub.tests.test_functions import model_replies
+
+		make_model()
+		agent = frappe.get_doc(
+			{
+				"doctype": "AI Agent",
+				"title": "hubtest convert",
+				"messages": [
+					{"type": "system", "content": "You write SEO metadata."},
+					{"type": "human", "content": "Title: {title}"},
+				],
+				"output_schema": '{"type": "object", "properties": {"meta_title": {"type": "string"}}, "required": ["meta_title"]}',
+			}
+		)
+		agent.flags.ignore_validate = True
+		agent.flags.ignore_mandatory = True
+		agent.flags.ignore_links = True
+		agent.insert()
+		# no Flow Model for its LLM: refused, never a silent switch to another model
+		with self.assertRaises(frappe.ValidationError):
+			agent_conversion.convert_agent(agent.name, engine="finbyzweb")
+		from finbyzai.hub.tests.test_flow_bridge import MODEL
+
+		agent.db_set("llm", MODEL)
+		name = agent_conversion.convert_agent(agent.name, engine="finbyzweb", link=True)
+		function = frappe.get_doc("AI Function", name)
+		self.assertEqual((function.kind, function.engine), ("JSON", "finbyzweb"))
+		version = frappe.db.get_value("AI Prompt", name, "published_version")
+		self.assertEqual(frappe.db.get_value("AI Prompt Version", version, "user_template"), "Title: {{ title }}{% if query %}\n\n{{ query }}{% endif %}")
+		from finbyzai.ai.agent.agent_service import AgentService
+
+		with model_replies('{"meta_title": "ERP for exporters"}') as completion:
+			result = AgentService(agent.name).invoke(title="ERP")
+		self.assertEqual(result.meta_title, "ERP for exporters")
+		self.assertIn("Title: ERP", completion.call_args.kwargs["messages"][-1]["content"])
+		# a fixture import drops the link; the migrate step puts it back
+		agent.db_set("ai_function", None)
+		self.assertIn(agent.name, agent_conversion.relink_converted())
+		self.assertEqual(frappe.db.get_value("AI Agent", agent.name, "ai_function"), name)
+
+	def test_automatic_conversion_takes_only_what_is_safe(self):
+		from finbyzai.hub import agent_conversion
+		from finbyzai.hub.tests.test_flow_bridge import MODEL, make_model
+
+		make_model()
+
+		def make(title, **extra):
+			doc = frappe.get_doc(
+				{"doctype": "AI Agent", "title": title, "llm": MODEL, "messages": [{"type": "system", "content": "Be brief."}], **extra}
+			)
+			doc.flags.ignore_validate = doc.flags.ignore_mandatory = doc.flags.ignore_links = True
+			return doc.insert().name
+
+		plain = make("hubtest auto plain")
+		cached = make("hubtest auto thinking", thinking_level="High")
+		taken = make("hubtest auto taken")
+		frappe.get_doc({"doctype": "AI Prompt", "prompt_name": frappe.scrub(taken), "engine": "finbyzai"}).insert()
+		model = {"enabled": True, "api_key": "test", "base_url": None}
+		with patch("finbyzai.hub.flow_bridge.get_model", return_value=model):
+			preview = agent_conversion.convert_existing(dry_run=True)
+			self.assertTrue(preview[plain].startswith("converted"))
+			self.assertFalse(frappe.db.get_value("AI Agent", plain, "ai_function"))
+			report = agent_conversion.convert_existing()
+		self.assertEqual(frappe.db.get_value("AI Agent", plain, "ai_function"), frappe.scrub(plain))
+		self.assertIn("thinking level", report[cached])
+		self.assertIn("already exists", report[taken])
+		with patch("finbyzai.hub.flow_bridge.get_model", return_value={**model, "api_key": None}):
+			keyless = make("hubtest auto keyless")
+			self.assertIn("no API key", agent_conversion.convert_existing()[keyless])
+
+	def test_agent_with_tools_is_refused(self):
+		from finbyzai.hub import agent_conversion
+
+		agent = frappe.db.get_value("AI Agent Tool", {"parenttype": "AI Agent"}, "parent")
+		if not agent:
+			self.skipTest("no AI Agent with tools")
+		with self.assertRaises(frappe.ValidationError):
+			agent_conversion.convert_agent(agent, engine="x")
+
+	def test_a_disabled_agent_does_not_run(self):
+		from finbyzai.ai.agent.agent_service import AgentService
+
+		doc = frappe.new_doc("AI Agent")
+		doc.update({"title": "hubtest disabled", "disabled": 1, "ai_function": "anything"})
+		with patch("finbyzai.hub.functions.run_function") as run:
+			with self.assertRaisesRegex(frappe.ValidationError, "is disabled"):
+				AgentService(doc).invoke(query="hi")
+		run.assert_not_called()
+
+	def test_agent_that_sends_an_image_is_refused(self):
+		from finbyzai.hub import agent_conversion
+
+		doc = SimpleNamespace(
+			name="hubtest image", tools=[], knowledge_base=None, agent_type="LangChain Chain", get=lambda key: None,
+			messages=[SimpleNamespace(type="human", content_type="image", content="{image_url}")],
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "image, audio or file"):
+			agent_conversion._check_one_shot(doc)

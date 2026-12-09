@@ -24,6 +24,12 @@ DOCTYPE_PERMISSION_TYPES = {"read", "write", "create", "delete"}
 # beside the node catalog so both graph validation and the frontend consume the
 # same definition.
 NODE_OUTPUT_PATHS = {
+	"action.flow_agent": ["flow_run", "status", "answer", "error"],
+	"action.ai_function": ["output", "confidence", "ai_call", "status", "error"],
+	"action.mcp_tool": ["result", "status", "error"],
+	"action.agent_automation_input": ["previous", "chain_id"],
+	"action.agent_automation_note": ["comment", "cost", "model_calls"],
+	"action.ai_choice": ["choice", "confidence", "ai_call", "todo", "status", "error"],
 	"trigger.event": list(COMMERCE_OUTPUT_PATHS),
 	"trigger.any": list(COMMERCE_OUTPUT_PATHS),
 	"condition.if_else": ["matched", "selected_handle", "branch_name"],
@@ -120,6 +126,26 @@ BUSINESS_EVENT_CATALOG = [
 		"filter_fields": [
 			{"fieldname": "communication_medium", "label": "Channel", "fieldtype": "Data"},
 			{"fieldname": "sender", "label": "Sender", "fieldtype": "Data"},
+		],
+	},
+	{
+		"topic": "channel.message",
+		"label": "Channel message received",
+		"category": "Communication",
+		"description": "A customer wrote on a channel gateway and no workflow was waiting for the reply.",
+		"filter_fields": [
+			{"fieldname": "channel", "label": "Channel", "fieldtype": "Data"},
+			{"fieldname": "text", "label": "Message text", "fieldtype": "Data"},
+		],
+	},
+	{
+		"topic": "channel.reply",
+		"label": "Wait for reply",
+		"category": "Communication",
+		"description": "Resume when Channels reports an inbound reply for the enrolled record.",
+		"filter_fields": [
+			{"fieldname": "conversation", "label": "Conversation", "fieldtype": "Data"},
+			{"fieldname": "channel", "label": "Channel", "fieldtype": "Data"},
 		],
 	},
 	{
@@ -307,6 +333,23 @@ BUSINESS_EVENT_CONTEXT = {
 		"source_app": "Frappe Communication",
 		"setup_note": "Received email, chat, phone, SMS, and other Communication records emit this event for their exact reference document.",
 	},
+	"channel.message": {
+		"trigger_doctypes": {"Contact", "Lead", "Customer", "Employee", "Channel Conversation"},
+		"wait_doctypes": set(),
+		"source_modes": ["enrolled_record"],
+		"producer_status": "native",
+		"source_app": "Channels core",
+		"setup_note": "Channels reports each customer message that no waiting workflow took. The record is the verified contact, or the conversation.",
+	},
+	"channel.reply": {
+		"wait_only": True,
+		"trigger_doctypes": set(),
+		"wait_traits": {"record"},
+		"source_modes": ["enrolled_record"],
+		"producer_status": "integration_required",
+		"source_app": "Channels core",
+		"setup_note": "Channels must report the reply with the conversation's enrolled record.",
+	},
 	"record.updated": {
 		"trigger_doctypes": set(),
 		"wait_traits": {"record"},
@@ -472,9 +515,15 @@ NODE_CATALOG = [
 	{"type": "action.notify_user", "label": "Notify users", "category": "Actions", "description": "Notify a specific user, current assignees, or all enabled system users in-app, by e-mail or by SMS.", "default_config": {"audience": "specific", "for_user": "", "subject": "", "message": ""}},
 	{"type": "action.ai_generate", "type_version": 1, "label": "Understand with AI", "category": "AI", "description": "Generate text, summarize, classify, extract, draft, or answer using AI directly or via an agent profile.", "default_config": {"prompt_mode": "inline", "model": "", "system_prompt": "You are a helpful ERP automation assistant.", "user_prompt": "", "output_format": "text", "mode": "summarize", "ai_profile": "", "knowledge_base": "", "field_allowlist": [], "include_thread": 0, "thread_limit": 10, "instructions": "", "confidence_threshold": 0.75, "timeout_seconds": 60, "max_tokens": 1024, "failure_mode": "fail_workflow"}},
 	{"type": "action.ai_support_agent", "type_version": 1, "label": "Run AI support agent", "category": "AI", "description": "Process one Issue conversation turn, produce a grounded response decision, and hand off safely when policy requires it.", "default_config": {"mode": "grounded_answer", "ai_profile": "", "knowledge_base": "", "field_allowlist": [], "include_thread": 1, "thread_limit": 20, "instructions": "", "confidence_threshold": 0.8, "timeout_seconds": 60, "max_tokens": 1536, "max_automatic_turns": 3, "response_policy": "draft_only", "failure_mode": "branch"}},
+	{"type": "action.flow_agent", "type_version": 1, "label": "Run Flow agent", "category": "AI", "description": "Run a Flow agent as a named service user and continue when it finishes. No worker waits; failed, denied and timed-out runs have their own paths.", "executor": "finbyzai.workflow_builder.flow_steps.execute_flow_agent", "default_config": {"agent": "", "prompt": "", "run_as": "", "output_schema": None, "timeout_seconds": 600}},
+	{"type": "action.ai_function", "type_version": 1, "label": "AI Function", "category": "AI", "description": "Run one hub AI Function (classify, extract, score, draft, summarize) and branch on its confidence.", "executor": "finbyzai.workflow_builder.flow_steps.execute_ai_function", "default_config": {"function": "", "inputs": {}, "confidence_threshold": 0.7, "failure_mode": "branch"}},
+	{"type": "action.ai_choice", "type_version": 1, "label": "AI choice", "category": "AI", "description": "The AI picks one of your named paths. When it is not sure, the run takes the Uncertain path and can open a ToDo for a person.", "executor": "finbyzai.workflow_builder.flow_steps.execute_ai_choice", "default_config": {"function": "classify", "input": "", "paths": [], "confidence_threshold": 0.7, "reviewer": "", "failure_mode": "branch"}},
 	{"type": "action.human_approval", "type_version": 1, "label": "Request human approval", "category": "AI", "description": "Pause the run until a named Frappe user approves, edits, or rejects a prepared draft.", "default_config": {"reviewer": "", "title": "Review workflow draft", "instructions": "Check the evidence and approve, edit, or reject this draft.", "draft_text": {"kind": "literal", "value": ""}, "evidence": {"kind": "literal", "value": {}}, "ai_attempt": {"kind": "literal", "value": ""}, "allow_edit": 1, "expires_days": 7}},
 	{"type": "action.send_email", "type_version": 2, "label": "Send email", "category": "External", "description": "Send a standard or visual Email Template with preview, test-send, personalization, sender controls, and recipient suppression checks.", "default_config": {"content_mode": "template", "email_template": "", "recipient": {"kind": "literal", "value": ""}, "subject_override": {"kind": "literal", "value": ""}, "sender_name": "", "sender_email": "", "reply_to": "", "subscription_topic": ""}},
 	{"type": "action.send_sms", "label": "Send SMS", "category": "External", "description": "Send a text message via Frappe SMS Settings.", "default_config": {"recipient": {"kind": "literal", "value": ""}, "message": {"kind": "literal", "value": ""}, "purpose": "workflow", "require_consent": 1}},
+	{"type": "action.mcp_tool", "type_version": 1, "label": "Call MCP tool", "category": "External", "description": "Call a tool on an outside MCP server (synced in MCP Server) as the run-as user, with arguments from record fields.", "executor": "finbyzai.hub.mcp.execute_mcp_tool", "default_config": {"server": "", "tool": "", "arguments": {}, "run_as": "", "failure_mode": "branch"}, "authoring_tier": "advanced"},
+	{"type": "action.agent_automation_input", "type_version": 1, "label": "Previous automation output", "category": "AI", "description": "Used by a chained Agent Automation: the answer of the automation before it, as outputs.previous.", "executor": "finbyzai.hub.agent_runtime.execute_input", "default_config": {}, "authoring_tier": "advanced"},
+	{"type": "action.agent_automation_note", "type_version": 1, "label": "Timeline note with cost", "category": "AI", "description": "Used by Agent Automations: one comment on the record with the result, the cost and a link to the run.", "executor": "finbyzai.hub.agent_runtime.execute_note", "default_config": {"automation": "", "ok": True}, "authoring_tier": "advanced"},
 	{"type": "action.webhook", "label": "Send webhook", "category": "External", "description": "POST signed JSON to an allowlisted HTTPS endpoint.", "default_config": {"integration_secret": "", "url": "", "payload": {}, "purpose": "workflow", "require_consent": 0}, "authoring_tier": "advanced"},
 	{"type": "action.instagram_message", "label": "Send Instagram message", "category": "External", "description": "Send a consent-aware Instagram Direct message through a controlled Meta endpoint.", "default_config": {"integration_secret": "", "url": "https://graph.facebook.com/v23.0/me/messages", "recipient_id": {"kind": "literal", "value": ""}, "message": {"kind": "literal", "value": ""}, "purpose": "workflow", "require_consent": 1}, "authoring_tier": "advanced"},
 	{"type": "action.asana", "label": "Asana task / project", "category": "External", "description": "Create or update Asana tasks, subtasks, and projects through the installed Asana integration.", "default_config": {"operation": "create_task", "target_gid": {"kind": "literal", "value": ""}, "project_gid": "", "task_name": {"kind": "literal", "value": ""}, "notes": {"kind": "literal", "value": ""}, "add_record_link": 1, "custom_fields": [], "payload": {}}, "authoring_tier": "advanced"},
@@ -483,6 +532,10 @@ NODE_CATALOG = [
 
 
 NODE_AUTHORING_SCHEMAS = {
+	"action.flow_agent": {"required": [{"path": "agent", "label": "Flow Agent"}, {"path": "run_as", "label": "Run as user"}, {"path": "prompt", "label": "Prompt"}]},
+	"action.ai_function": {"required": [{"path": "function", "label": "AI Function"}]},
+	"action.mcp_tool": {"required": [{"path": "server", "label": "MCP Server"}, {"path": "tool", "label": "Tool"}, {"path": "run_as", "label": "Run as user"}]},
+	"action.ai_choice": {"required": [{"path": "input", "label": "Text to classify"}, {"path": "paths", "label": "Named paths"}]},
 	"condition.if_else": {"required": []},
 	"condition.random_split": {"required": [{"path": "branches", "label": "Percentage paths"}]},
 	"trigger.event": {"required": []},
@@ -1026,6 +1079,10 @@ def _get_plugin_nodes() -> list[dict]:
 					nodes.extend(plugin_nodes)
 			except Exception:
 				frappe.log_error(title="Failed to load automation nodes", message=frappe.get_traceback())
+		# steps of installed FinByzAI engines (finbyzai_workflow_nodes), checked by the hub
+		from finbyzai.hub.engines import workflow_nodes
+
+		nodes.extend(workflow_nodes())
 		frappe.local.automation_node_catalog_cache = nodes
 	return frappe.local.automation_node_catalog_cache
 
@@ -1160,7 +1217,8 @@ def business_event_catalog(primary_doctype: str | None = None, usage: str = "all
 		available_for = [
 			candidate
 			for candidate in ("trigger", "wait")
-			if not doctype or _business_event_available(definition, traits, doctype, candidate)
+			if (candidate != "trigger" or not context.get("wait_only"))
+			and (not doctype or _business_event_available(definition, traits, doctype, candidate))
 		]
 		if usage != "all" and usage not in available_for:
 			continue

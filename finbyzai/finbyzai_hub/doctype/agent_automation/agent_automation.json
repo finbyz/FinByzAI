@@ -1,0 +1,204 @@
+{
+ "doctype": "DocType",
+ "name": "Agent Automation",
+ "module": "FinByzAI Hub",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "title_field": "title",
+ "search_fields": "title",
+ "track_changes": 1,
+ "field_order": [
+  "title",
+  "enabled",
+  "status",
+  "engine",
+  "last_error",
+  "primary_doctype",
+  "run_as",
+  "agent",
+  "ai_function",
+  "prompt_template",
+  "function_input",
+  "when_json",
+  "field_mapping",
+  "debounce_seconds",
+  "max_runs_per_hour",
+  "max_concurrent_runs",
+  "workflow",
+  "show_buttons",
+  "then_json",
+  "chain_after",
+  "chain_max_cost"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "0",
+   "in_list_view": 1,
+   "description": "On: the automation is published and fires. Off: it is paused."
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Draft\nActive\nPaused\nError",
+   "default": "Draft",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "engine",
+   "fieldtype": "Data",
+   "label": "Engine",
+   "description": "The app or team that owns this automation",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "last_error",
+   "fieldtype": "Small Text",
+   "label": "Last Error",
+   "read_only": 1
+  },
+  {
+   "fieldname": "primary_doctype",
+   "fieldtype": "Link",
+   "label": "Record Type",
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "fieldname": "run_as",
+   "fieldtype": "Link",
+   "label": "Run As",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "label": "Flow Agent",
+   "options": "Flow Agent"
+  },
+  {
+   "fieldname": "ai_function",
+   "fieldtype": "Link",
+   "label": "AI Function",
+   "options": "AI Function"
+  },
+  {
+   "fieldname": "prompt_template",
+   "fieldtype": "Code",
+   "label": "Prompt Template",
+   "reqd": 1
+  },
+  {
+   "fieldname": "function_input",
+   "fieldtype": "Data",
+   "label": "AI Function Input Name",
+   "default": "text"
+  },
+  {
+   "fieldname": "when_json",
+   "fieldtype": "Code",
+   "label": "Enrollment Triggers (JSON)",
+   "options": "JSON",
+   "description": "Array of workflow trigger definitions with type and config. Leave empty for manual enrollment."
+  },
+  {
+   "fieldname": "field_mapping",
+   "fieldtype": "Code",
+   "label": "Field Mapping (JSON)",
+   "options": "JSON",
+   "description": "JSON object mapping writable record fields to keys in the AI output."
+  },
+  {
+   "fieldname": "debounce_seconds",
+   "fieldtype": "Int",
+   "label": "Minimum Seconds Between Runs Per Record",
+   "default": "60",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "max_runs_per_hour",
+   "fieldtype": "Int",
+   "label": "Maximum Runs Per Hour",
+   "default": "60",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "max_concurrent_runs",
+   "fieldtype": "Int",
+   "label": "Maximum Concurrent Runs",
+   "default": "5",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "workflow",
+   "fieldtype": "Link",
+   "label": "Backing Workflow",
+   "options": "Automation Workflow",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "show_buttons",
+   "fieldtype": "Check",
+   "label": "Show Run Button",
+   "default": "0",
+   "description": "Adds Run to the form and to the list's Actions for the record type"
+  },
+  {
+   "fieldname": "then_json",
+   "fieldtype": "Code",
+   "label": "Then (JSON)",
+   "options": "JSON",
+   "description": "List of steps after the agent: comment, notify, todo, create_record, start_workflow"
+  },
+  {
+   "fieldname": "chain_after",
+   "fieldtype": "Link",
+   "label": "Run After Automation",
+   "options": "Agent Automation",
+   "description": "Starts when that automation finishes a record and receives its output as outputs.previous"
+  },
+  {
+   "fieldname": "chain_max_cost",
+   "fieldtype": "Currency",
+   "label": "Chain Cost Limit",
+   "description": "The chain stops before this step when the chain has cost more than this. Empty: no limit"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "delete": 1,
+   "select": 1
+  },
+  {
+   "role": "FinByzAI Manager",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "delete": 1,
+   "select": 1
+  },
+  {
+   "role": "FinByzAI User",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

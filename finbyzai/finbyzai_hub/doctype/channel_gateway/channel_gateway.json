@@ -1,0 +1,219 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:gateway_name",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "gateway_name",
+  "adapter",
+  "enabled",
+  "column_break_1",
+  "run_as",
+  "default_agent",
+  "default_workflow",
+  "section_hours",
+  "open_from",
+  "open_to",
+  "working_days",
+  "column_break_2",
+  "holiday_list",
+  "after_hours_mode",
+  "away_message",
+  "section_handoff",
+  "handoff_target",
+  "handoff_user",
+  "handoff_keywords",
+  "section_rules",
+  "routing_rules",
+  "section_tools",
+  "tool_allow",
+  "tool_deny"
+ ],
+ "fields": [
+  {
+   "fieldname": "gateway_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Gateway Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "Name of an adapter declared by an engine app (hook finbyzai_channel_adapters).",
+   "fieldname": "adapter",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Adapter",
+   "reqd": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   " never as Administrator.": 1,
+   "description": "AI answers and workflows run as this user, never as Administrator.",
+   "fieldname": "run_as",
+   "fieldtype": "Link",
+   "label": "Run As (Service User)",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "default_agent",
+   "fieldtype": "Link",
+   "label": "Default Flow Agent",
+   "options": "Flow Agent"
+  },
+  {
+   "fieldname": "default_workflow",
+   "fieldtype": "Link",
+   "label": "Default Workflow",
+   "options": "Automation Workflow"
+  },
+  {
+   "fieldname": "section_hours",
+   "fieldtype": "Section Break",
+   "label": "Business Hours"
+  },
+  {
+   "fieldname": "open_from",
+   "fieldtype": "Time",
+   "label": "Open From"
+  },
+  {
+   "description": "Earlier than Open From means the window runs past midnight.",
+   "fieldname": "open_to",
+   "fieldtype": "Time",
+   "label": "Open To"
+  },
+  {
+   "Fri": 1,
+   "Thu": 1,
+   "Tue": 1,
+   "Wed": 1,
+   "default": "Mon,Tue,Wed,Thu,Fri",
+   "fieldname": "working_days",
+   "fieldtype": "Small Text",
+   "label": "Working Days"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break",
+   "label": "Column Break 2"
+  },
+  {
+   "fieldname": "holiday_list",
+   "fieldtype": "Link",
+   "label": "Holiday List",
+   "options": "Holiday List"
+  },
+  {
+   "default": "Away Reply",
+   "fieldname": "after_hours_mode",
+   "fieldtype": "Select",
+   "label": "After Hours",
+   "options": "Away Reply\nLet AI Answer\nSilent"
+  },
+  {
+   "fieldname": "away_message",
+   "fieldtype": "Small Text",
+   "label": "Away Message"
+  },
+  {
+   "fieldname": "section_handoff",
+   "fieldtype": "Section Break",
+   "label": "Hand-off"
+  },
+  {
+   "default": "ToDo",
+   "fieldname": "handoff_target",
+   "fieldtype": "Select",
+   "label": "Create",
+   "options": "ToDo\nIssue\nLead"
+  },
+  {
+   "fieldname": "handoff_user",
+   "fieldtype": "Link",
+   "label": "Assign To",
+   "options": "User"
+  },
+  {
+   "description": "One per line. A message with one of these goes to a person.",
+   "fieldname": "handoff_keywords",
+   "fieldtype": "Small Text",
+   "label": "Hand-off Keywords"
+  },
+  {
+   "fieldname": "section_rules",
+   "fieldtype": "Section Break",
+   "label": "Routing"
+  },
+  {
+   "fieldname": "routing_rules",
+   "fieldtype": "Table",
+   "label": "Routing Rules",
+   "options": "Channel Routing Rule"
+  },
+  {
+   "fieldname": "section_tools",
+   "fieldtype": "Section Break",
+   "label": "Tools"
+  },
+  {
+   "description": "One per line. Empty means the agent's own tools.",
+   "fieldname": "tool_allow",
+   "fieldtype": "Small Text",
+   "label": "Allowed Tools"
+  },
+  {
+   "description": "One per line. Wins over the allow list.",
+   "fieldname": "tool_deny",
+   "fieldtype": "Small Text",
+   "label": "Denied Tools"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "Channel Gateway",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "gateway_name",
+ "track_changes": 1
+}

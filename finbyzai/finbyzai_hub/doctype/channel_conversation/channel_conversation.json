@@ -1,0 +1,140 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "gateway",
+  "room",
+  "status",
+  "column_break_1",
+  "contact_doctype",
+  "contact",
+  "handoff_doctype",
+  "handoff_name",
+  "flow_session",
+  "current_run",
+  "away_window",
+  "last_message_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "gateway",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Gateway",
+   "options": "Channel Gateway",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "room",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Room",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "default": "AI",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "AI\nHanded off\nClosed"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": "Column Break 1"
+  },
+  {
+   "fieldname": "contact_doctype",
+   "fieldtype": "Link",
+   "label": "Contact Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "contact",
+   "fieldtype": "Dynamic Link",
+   "label": "Contact",
+   "options": "contact_doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "handoff_doctype",
+   "fieldtype": "Link",
+   "label": "Hand-off Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "handoff_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Hand-off Record",
+   "options": "handoff_doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "flow_session",
+   "fieldtype": "Data",
+   "label": "Flow Session",
+   "read_only": 1
+  },
+  {
+   "fieldname": "current_run",
+   "fieldtype": "Data",
+   "label": "Running Flow Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "away_window",
+   "fieldtype": "Data",
+   "label": "Last Away Window",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_message_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Last Message On",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "Channel Conversation",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "FinByzAI Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "room",
+ "track_changes": 0
+}

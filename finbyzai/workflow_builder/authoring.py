@@ -550,6 +550,11 @@ def validate_bindings(graph: dict, execution_user: str, workflow_name: str | Non
 				assert_field_access(child_doctype, config.get("fetch_field"), permission_type="read", user=execution_user, parenttype=primary_doctype, capability="scalar_read")
 			except (frappe.PermissionError, AttributeError) as exc:
 				issues.append({"severity": "error", "code": "FIELD_PERMISSION", "node_id": node_id, "path": f"nodes.{node_id}.config.fetch_field", "message": str(exc)})
+		if node_type in ("action.flow_agent", "action.mcp_tool") and config.get("run_as"):
+			from .flow_steps import run_as_problems
+
+			for problem in run_as_problems(config["run_as"], frappe.session.user):
+				issues.append({"severity": "error", "code": "INVALID_FLOW_RUN_AS", "node_id": node_id, "path": f"nodes.{node_id}.config.run_as", "message": problem})
 		if node_type == "action.numeric_adjust":
 			try:
 				assert_field_access(primary_doctype, config.get("field"), permission_type="write", user=execution_user, capability="assignment_scalar")
@@ -1458,6 +1463,10 @@ def publish_workflow(workflow_name: str, draft_revision: int, *, activate: bool 
 			update_modified=False,
 		)
 		frappe.db.set_value("Automation Trigger Subscription", {"workflow": workflow.name, "workflow_version": version.name}, "active", 1, update_modified=False)
+		# set_value runs no doc_events: tell the save-time listener check
+		from .listeners import bump
+
+		bump()
 		workflow.active_version = version.name
 		workflow.status = "ACTIVE"
 	else:

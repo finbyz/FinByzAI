@@ -23,7 +23,7 @@ import '@xyflow/react/dist/style.css'
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ClipboardPaste, Copy, Ellipsis, LayoutTemplate, Move, Network, Plus, Trash2, Unplug, X, Zap } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { call } from '../lib/api'
-import { reachableWorkflowNodeIds, workflowNodeSourceHandles, workflowNodeVisualWidth, workflowPasteEligibility, type NodePlacement } from '../lib/workflowGraphCommands'
+import { hubOutputHandles, reachableWorkflowNodeIds, workflowNodeSourceHandles, workflowNodeVisualWidth, workflowPasteEligibility, type NodePlacement } from '../lib/workflowGraphCommands'
 import { testPathOverlay, testStepLabel, type TestPathStep } from '../lib/testPath'
 import { useWorkflowActions, useWorkflowDocument, useWorkflowEditor } from '../state/WorkflowContext'
 import type { BusinessEventType, CanvasMetric, CanvasMetricsResponse, NodeCatalogItem, NodeType, WorkflowNode } from '../types'
@@ -100,6 +100,8 @@ function nodeOutputHandles(node: WorkflowNode): Array<{ handle: string; label: s
 	if (node.type === 'action.ai_generate') return [{ handle: 'success', label: 'Success' }, { handle: 'low_confidence', label: 'Needs review' }, { handle: 'failure', label: 'Failed' }]
 	if (node.type === 'action.ai_support_agent') return [{ handle: 'respond', label: 'Response eligible' }, { handle: 'handoff', label: 'Human review' }, { handle: 'failure', label: 'Failed' }]
 	if (node.type === 'action.human_approval') return [{ handle: 'approved', label: 'Approved' }, { handle: 'rejected', label: 'Rejected' }]
+	const hubOutputs = hubOutputHandles(node)
+	if (hubOutputs) return hubOutputs
 	if (['end.complete', 'action.delete_record', 'action.go_to'].includes(node.type)) return []
 	return [{ handle: 'default', label: 'Next action' }]
 }
@@ -389,7 +391,7 @@ export function emailMetricText(email: NonNullable<CanvasMetric['email']>): stri
 const WorkflowNodeCard = memo(({ data, selected }: NodeProps<WorkflowFlowNode>) => {
 	const actions = useWorkflowActions()
 	const node = data.workflowNode
-	const branchOutputs = ['condition.if_else', 'condition.random_split', 'condition.deduplicate', 'condition.switch', 'action.ai_generate', 'action.ai_support_agent', 'action.human_approval'].includes(node.type) || (node.type === 'delay.until_event' && (node.type_version < 2 || Boolean(node.config.branch_on_timeout))) ? nodeOutputHandles(node) : []
+	const branchOutputs = hubOutputHandles(node) || (['condition.if_else', 'condition.random_split', 'condition.deduplicate', 'condition.switch', 'action.ai_generate', 'action.ai_support_agent', 'action.human_approval'].includes(node.type) || (node.type === 'delay.until_event' && (node.type_version < 2 || Boolean(node.config.branch_on_timeout))) ? nodeOutputHandles(node) : [])
 	const nodeWidth = branchOutputs.length > 3 ? Math.min(1440, Math.max(252, branchOutputs.length * 84)) : undefined
   const trigger = node.type.startsWith('trigger.')
   const Icon = nodeIcons[node.type] || Zap
@@ -659,13 +661,7 @@ export function WorkflowCanvas() {
     if (!connection.source || !connection.target) return
     const source = graph?.nodes.find((node) => node.id === connection.source)
     const handle = connection.sourceHandle || 'default'
-		const allowed = source?.type === 'condition.if_else' ? source.type_version >= 2
-			? [...(Array.isArray(source.config.branches) ? source.config.branches : []).flatMap((branch) => typeof branch === 'object' && branch ? [String((branch as Record<string, unknown>).handle || '')] : []), 'none']
-			: ['true', 'false']
-			: source?.type === 'condition.random_split' ? (Array.isArray(source.config.branches) ? source.config.branches : []).flatMap((branch) => typeof branch === 'object' && branch ? [String((branch as Record<string, unknown>).handle || '')] : [])
-			: source?.type === 'condition.deduplicate' ? ['duplicate', 'unique']
-			: source?.type === 'delay.until_event' ? source.type_version >= 2 && !source.config.branch_on_timeout ? ['default'] : ['event', 'timeout']
-					: source?.type === 'condition.switch' ? [...(Array.isArray(source.config.cases) ? source.config.cases : []).flatMap((item) => typeof item === 'object' && item ? [String((item as Record<string, unknown>).handle || '')] : []), 'default'] : ['default']
+		const allowed = workflowNodeSourceHandles(source)
 		if (!allowed.includes(handle)) return
     actions.connect({ source: connection.source, target: connection.target, source_handle: handle })
   }

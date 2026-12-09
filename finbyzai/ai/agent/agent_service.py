@@ -540,6 +540,17 @@ class AgentService:
             query (str): The user query
             kwargs (dict, optional): Additional context and parameters
         """
+        if self.agent_doc.get("disabled"):
+            frappe.throw(
+                frappe._("AI Agent {0} is disabled. Enable it, or use the AI Function or Flow Agent that replaces it.").format(self.agent_doc.name),
+                frappe.ValidationError,
+            )
+        if self.agent_doc.get("ai_function"):
+            _deprecated(self.agent_doc.name, f"AI Function {self.agent_doc.ai_function}")
+            return self._invoke_ai_function(query, **kwargs)
+        if self.agent_doc.get("flow_agent"):
+            _deprecated(self.agent_doc.name, f"Flow Agent {self.agent_doc.flow_agent}")
+            return self._invoke_flow_agent(query, **kwargs)
         try:
             conversation_id = kwargs.pop("conversation_id", None)
             callbacks = kwargs.pop("callbacks", None)
@@ -564,6 +575,35 @@ class AgentService:
                 title=f"Error invoking agent {self.agent_doc.name}", message=e
             )
             raise e
+
+    def _invoke_ai_function(self, query=None, **kwargs):
+        """One-shot agents moved to hub AI Functions (TASK41807). Callers keep reading the
+        result as before, such as `result.faqs[0].question`."""
+        from finbyzai.hub.functions import as_attributes, run_function
+
+        for key in ("conversation_id", "callbacks"):
+            kwargs.pop(key, None)
+        if query is not None:
+            kwargs.setdefault("query", query)
+        result = run_function(self.agent_doc.ai_function, kwargs)
+        return as_attributes(result["output"])
+
+    def _invoke_flow_agent(self, query=None, **kwargs):
+        """Agents moved to Flow (TASK41809). The inputs become one message; the caller gets
+        the run's text output, as the old chain agents returned. Flow logs the usage."""
+        from finbyzai.hub import flow_bridge
+
+        for key in ("conversation_id", "callbacks"):
+            kwargs.pop(key, None)
+        reference_doctype = kwargs.pop("reference_doctype", None)
+        reference_name = kwargs.pop("reference_name", None)
+        return flow_bridge.run_agent_and_wait(
+            self.agent_doc.flow_agent,
+            _flow_input(query, kwargs),
+            run_as=self.agent_doc.get("flow_run_as"),
+            reference_doctype=reference_doctype,
+            reference_name=reference_name,
+        )
 
     def _invoke_image_generation(self, query, **kwargs):
         """Handle image generation agent"""
@@ -749,3 +789,20 @@ class AgentService:
             name=tool_name,
             description=description or f"Tool that executes the {self.agent_doc.name} agent"
         )
+
+
+def _deprecated(agent, target):
+    import warnings
+
+    message = f"AgentService('{agent}') is deprecated; it now runs {target}. Call it directly."
+    warnings.warn(message, DeprecationWarning, stacklevel=3)
+    frappe.logger("finbyzai.hub").info(message)
+
+
+def _flow_input(query, inputs):
+    """The old prompt templates took named inputs; a Flow agent takes one message."""
+    parts = [str(query)] if query else []
+    for key, value in inputs.items():
+        if value not in (None, ""):
+            parts.append(f"{key.replace('_', ' ').title()}:\n{value}")
+    return "\n\n".join(parts)

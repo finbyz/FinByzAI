@@ -8,6 +8,8 @@ quarantined 15 minutes later with no reason. Five dead outbox events from
 """
 
 import json
+import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
@@ -36,7 +38,7 @@ class TestExternalFinalize(IntegrationTestCase):
 			patcher.start()
 			self.addCleanup(patcher.stop)
 
-	def email_run(self, label: str):
+	def email_run(self, label: str, *, subscription_topic: str = "Transactional"):
 		lead = frappe.get_doc(
 			{
 				"doctype": "Lead",
@@ -55,7 +57,7 @@ class TestExternalFinalize(IntegrationTestCase):
 					"content_mode": "inline",
 					"recipient": {"kind": "record_field", "field": "email_id"},
 					"subject": {"kind": "literal", "value": "Finalize check"},
-					"subscription_topic": "Transactional",
+					"subscription_topic": subscription_topic,
 					"message": {"kind": "literal", "value": "Sent once the run can continue."},
 				},
 			}
@@ -77,6 +79,55 @@ class TestExternalFinalize(IntegrationTestCase):
 		ledger_name = frappe.db.get_value("Automation Effect Ledger", {"run": run_name, "status": "PENDING"}, "name")
 		self.assertTrue(token_name and ledger_name)
 		return lead, run_name, token_name, ledger_name
+
+	def _email_run_for_send_claim(self, label):
+		# Provider I/O is mocked. The fixture has no email subscription policy.
+		consent = SimpleNamespace(policy_ready=lambda: False)
+		with patch.dict(sys.modules, {"finbyzreach.consent": consent}):
+			return self.email_run(label, subscription_topic="")
+
+	def test_send_claim_prevents_a_second_delivery_for_the_same_effect(self):
+		lead, _run_name, token_name, ledger_name = self._email_run_for_send_claim("Send claim")
+
+		def fake_send(_node_type, *_args, claim_send, **_kwargs):
+			key = claim_send({"recipient": lead.email_id, "message": "Resolved email"})
+			expected = frappe.utils.sha256_hash(engine.canonical_json([
+				frappe.db.get_value("Automation Effect Ledger", ledger_name, "effect_key"),
+				"action.send_email",
+				{"message": "Resolved email", "recipient": lead.email_id},
+			]))
+			self.assertEqual(key, expected)
+			self.assertEqual(
+				json.loads(frappe.db.get_value("Automation Effect Ledger", ledger_name, "result_json"))["_send_key"],
+				key,
+			)
+			return {"status": "COMPLETE", "output": {"email_queue": "queue-test"}}
+
+		with patch("finbyzai.workflow_builder.external.execute_external", side_effect=fake_send) as send:
+			engine.execute_external_effect(ledger_name, token_name)
+			engine.execute_external_effect(ledger_name, token_name)
+		send.assert_called_once()
+		ledger = frappe.get_doc("Automation Effect Ledger", ledger_name)
+		self.assertEqual(ledger.status, "COMPLETED")
+		self.assertEqual(json.loads(ledger.result_json)["email_queue"], "queue-test")
+		self.assertTrue(json.loads(ledger.result_json)["_send_key"])
+
+	def test_unknown_send_keeps_the_durable_key_and_stops_retry(self):
+		from finbyzai.workflow_builder.external import AutomationUnknownCommitError
+
+		lead, _run_name, token_name, ledger_name = self._email_run_for_send_claim("Unknown send claim")
+
+		def fake_send(_node_type, *_args, claim_send, **_kwargs):
+			claim_send({"recipient": lead.email_id})
+			raise AutomationUnknownCommitError("Test provider ambiguity")
+
+		with patch("finbyzai.workflow_builder.external.execute_external", side_effect=fake_send) as send:
+			engine.execute_external_effect(ledger_name, token_name)
+			engine.execute_external_effect(ledger_name, token_name)
+		send.assert_called_once()
+		ledger = frappe.get_doc("Automation Effect Ledger", ledger_name)
+		self.assertEqual(ledger.status, "UNKNOWN_COMMIT")
+		self.assertTrue(json.loads(ledger.result_json)["_send_key"])
 
 	def queued_emails(self, lead) -> int:
 		return frappe.db.count(

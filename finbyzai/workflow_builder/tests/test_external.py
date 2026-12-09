@@ -627,8 +627,12 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		self.assertFalse(any(readiness[name]["live_verified"] for name in ("email", "sms", "webhook")))
 
 	def test_consent_doctype_supports_every_external_channel(self):
-		options = set((frappe.get_meta("Automation Consent Record").get_field("channel").options or "").splitlines())
-		self.assertEqual(options, {"EMAIL", "SMS", "WEBHOOK", "INSTAGRAM"})
+		field = frappe.get_meta("Automation Consent Record").get_field("channel")
+		# The hub's channel gateway made this a free Data field, so a new channel needs no
+		# schema change. A Select must still list every external channel.
+		self.assertIn(field.fieldtype, {"Data", "Select"})
+		if field.fieldtype == "Select":
+			self.assertEqual(set((field.options or "").splitlines()), {"EMAIL", "SMS", "WEBHOOK", "INSTAGRAM"})
 
 	def test_instagram_action_builds_meta_payload_and_uses_instagram_consent(self):
 		run = SimpleNamespace(record_doctype="Lead", record_name="LEAD-1")
@@ -858,3 +862,29 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		self.assertIsNone(ledger.result_json)
 		self.assertIsNone(ledger.completed_at)
 		ledger.save.assert_called_once_with(ignore_permissions=True)
+
+
+class TestSmsDeliverySafety(IntegrationTestCase):
+	def test_sms_ambiguous_outcomes_are_quarantined(self):
+		settings = SimpleNamespace(
+			sms_gateway_url="https://sms.example.test/send",
+			message_parameter="message",
+			receiver_parameter="to",
+			use_post=1,
+			get=Mock(return_value=[]),
+		)
+		with (
+			patch("frappe.get_doc", return_value=settings),
+			patch("frappe.core.doctype.sms_settings.sms_settings.get_headers", return_value={}),
+			patch("requests.request") as request,
+			patch("frappe.core.doctype.sms_settings.sms_settings.create_sms_log") as log,
+		):
+			request.return_value.status_code = 502
+			with self.assertRaises(AutomationUnknownCommitError):
+				_send_sms_via_frappe_gateway("+41791234567", "Hello")
+			log.assert_not_called()
+
+			request.return_value.status_code = 202
+			log.side_effect = RuntimeError("log failure")
+			with self.assertRaises(AutomationUnknownCommitError):
+				_send_sms_via_frappe_gateway("+41791234567", "Hello")

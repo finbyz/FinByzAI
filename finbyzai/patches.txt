@@ -12,3 +12,7 @@ finbyzai.patches.v16_0.record_goal_step_events
 
 finbyzai.patches.v16_0.set_default_ai_agent_max_iterations
 finbyzai.patches.v16_0.add_claude_llms
+finbyzai.patches.v16_0.move_llm_settings_to_flow
+finbyzai.patches.v16_0.link_agents_to_ai_functions
+finbyzai.patches.v16_0.convert_one_shot_agents
+finbyzai.patches.v17_0.export_retired_ai_data

@@ -40,6 +40,9 @@ class AIAgent(Document):
             self.max_iterations = 25
         elif self.max_iterations < 0:
             frappe.throw("Max Iterations must be at least 1")
+        if self.get("flow_agent"):
+            if not self.get("flow_run_as") or self.flow_run_as == "Administrator":
+                frappe.throw(frappe._("Set Flow Run As to a named service user, not Administrator."))
         if self.temperature is not None and not 0 <= self.temperature <= 2:
             frappe.throw("Temperature must be between 0 and 2")
         if self.max_tokens is not None and self.max_tokens < 0:

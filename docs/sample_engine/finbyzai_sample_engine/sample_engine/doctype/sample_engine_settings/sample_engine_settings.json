@@ -1,0 +1,25 @@
+{
+ "actions": [],
+ "creation": "2026-12-03 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["model", "note_tag"],
+ "fields": [
+  {"fieldname": "model", "fieldtype": "Link", "label": "Model", "options": "Flow Model", "description": "The model of the note_helper agent. Empty uses the first chat model."},
+  {"fieldname": "note_tag", "fieldtype": "Data", "label": "Note Tag", "default": "[sample]", "description": "A new Note whose title starts with this runs the trigger."}
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-03 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sample Engine",
+ "name": "Sample Engine Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1},
+  {"role": "FinByzAI Manager", "read": 1, "write": 1, "create": 1}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
