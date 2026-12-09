@@ -3304,6 +3304,24 @@ def recover_stale_external_effects() -> int:
 	return recovered
 
 
+def _lock_due_timers(names: list[str]) -> list:
+	"""Lock only the timer rows. A join would make MariaDB lock the Run and Workflow rows too,
+	and enroll() locks those FOR UPDATE."""
+	if not names:
+		return []
+	timer = frappe.qb.DocType("Automation Timer")
+	return (
+		frappe.qb.from_(timer)
+		.select(timer.name)
+		.where(timer.name.isin(names))
+		.where(timer.status == "ACTIVE")
+		.where(timer.due_at <= now_datetime())
+		.orderby(timer.due_at)
+		.for_update(skip_locked=True)
+		.run(as_dict=True)
+	)
+
+
 def release_due_timers() -> int:
 	if not automation_enabled() or not frappe.db.table_exists("Automation Timer"):
 		return 0
@@ -3316,7 +3334,7 @@ def release_due_timers() -> int:
 		frappe.qb.DocType("Automation Run"),
 		frappe.qb.DocType("Automation Workflow"),
 	)
-	rows = (
+	due_names = (
 		frappe.qb.from_(timer)
 		.join(run_table)
 		.on(run_table.name == timer.run)
@@ -3328,9 +3346,9 @@ def release_due_timers() -> int:
 		.where(workflow_table.status != "PAUSED")
 		.orderby(timer.due_at)
 		.limit(batch_size)
-		.for_update(skip_locked=True)
-		.run(as_dict=True)
+		.run(pluck="name")
 	)
+	rows = _lock_due_timers(due_names)
 	released = 0
 	for row in rows:
 		timer = frappe.get_doc("Automation Timer", row.name, for_update=True)

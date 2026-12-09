@@ -295,3 +295,41 @@ class TestDeadlocks(IntegrationTestCase):
 			),
 			2,
 		)
+
+
+class TestDueTimerLocking(IntegrationTestCase):
+	def test_timer_lock_query_does_not_join_run_or_workflow(self):
+		statements = []
+
+		def fake_sql(query, *args, **kwargs):
+			statements.append(str(query))
+			return [frappe._dict(name="TMR-1")] if "FOR UPDATE" in str(query).upper() else ["TMR-1"]
+
+		with (
+			patch.object(engine, "automation_enabled", return_value=True),
+			patch.object(frappe.db, "table_exists", return_value=True),
+			patch.object(frappe.db, "sql", side_effect=fake_sql),
+			patch.object(engine.frappe, "get_doc", side_effect=frappe.DoesNotExistError),
+		):
+			try:
+				engine.release_due_timers()
+			except frappe.DoesNotExistError:
+				pass
+		locking = [s for s in statements if "FOR UPDATE" in s.upper()]
+		selecting = [s for s in statements if "JOIN" in s.upper()]
+		self.assertEqual(len(locking), 1)
+		self.assertIn("SKIP LOCKED", locking[0].upper())
+		self.assertNotIn("JOIN", locking[0].upper())
+		self.assertNotIn("tabAutomation Run", locking[0])
+		self.assertNotIn("tabAutomation Workflow", locking[0])
+		self.assertEqual(len(selecting), 1)
+		self.assertIn("JOIN", selecting[0].upper())
+
+	def test_no_due_timers_takes_no_lock(self):
+		with (
+			patch.object(engine, "automation_enabled", return_value=True),
+			patch.object(frappe.db, "table_exists", return_value=True),
+			patch.object(frappe.db, "sql", return_value=[]) as sql,
+		):
+			self.assertEqual(engine.release_due_timers(), 0)
+		self.assertFalse(any("FOR UPDATE" in str(call.args[0]).upper() for call in sql.call_args_list))
