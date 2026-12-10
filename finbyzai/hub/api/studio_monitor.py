@@ -17,6 +17,7 @@ from frappe.query_builder.functions import Sum
 from frappe.utils import add_days, cint, flt, nowdate
 
 from finbyzai.hub.api.studio import LIMIT, hub_user
+from finbyzai.permission_messages import check_doc_permission, require_permission
 
 KINDS = ("flow", "workflow", "function")
 PAGE = 50
@@ -171,7 +172,7 @@ def _calls_for(filters: dict) -> list[dict]:
 
 def _flow_detail(name: str) -> dict:
 	run = frappe.get_doc("Flow Run", name)
-	run.check_permission("read")
+	check_doc_permission(run, "read")
 	return {
 		"kind": "flow",
 		"name": run.name,
@@ -193,7 +194,7 @@ def _workflow_detail(name: str) -> dict:
 	from finbyzai.hub import agent_runtime
 
 	run = frappe.get_doc("Automation Run", name)
-	run.check_permission("read")
+	check_doc_permission(run, "read")
 	flow_runs = agent_runtime._flow_runs(name)
 	effects = frappe.get_all("Automation Effect Ledger", filters={"run": name}, fields=["node_id", "status", "result_json", "completed_at"], order_by="completed_at asc", limit=LIMIT)
 	cost, calls = agent_runtime.run_cost(name)
@@ -214,7 +215,7 @@ def _workflow_detail(name: str) -> dict:
 
 def _function_detail(name: str) -> dict:
 	call = frappe.get_doc("AI Call", name)
-	call.check_permission("read")
+	check_doc_permission(call, "read")
 	return {
 		"kind": "function",
 		"name": call.name,
@@ -246,7 +247,7 @@ GROUPS = {"engine": "engine", "agent": "agent", "user": "user", "model": "model"
 def usage_summary(days: int = 30, group_by: str = "engine") -> dict:
 	"""Cost and tokens from AI Usage Daily: per day, and grouped by engine, agent, user or model."""
 	hub_user()
-	frappe.has_permission("AI Usage Daily", "read", throw=True)
+	require_permission("AI Usage Daily", "read")
 	if group_by not in GROUPS:
 		frappe.throw(_("Group by one of {0}.").format(", ".join(GROUPS)), frappe.ValidationError)
 	days = min(max(cint(days), 1), 365)
@@ -298,7 +299,7 @@ def set_kill_switch(on: int, reason: str | None = None, confirm: int = 0) -> dic
 	"""Stop (or resume) every model call on the site. Turning it on needs `confirm`."""
 	hub_user()
 	doc = frappe.get_doc("FinByzAI Hub Settings")
-	doc.check_permission("write")
+	check_doc_permission(doc, "write")
 	if cint(on) and not cint(confirm):
 		frappe.throw(_("Confirm that you want to stop every AI call on this site."), frappe.ValidationError)
 	doc.kill_switch = 1 if cint(on) else 0

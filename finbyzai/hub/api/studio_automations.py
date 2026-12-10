@@ -13,6 +13,7 @@ from typing import Any
 import frappe
 from frappe import _
 from frappe.utils import cint
+from finbyzai.permission_messages import can_list, check_doc_permission, require_permission
 
 from finbyzai.hub.api.studio import LIMIT, _values, hub_user
 from finbyzai.workflow_builder.flow_steps import FORBIDDEN_ROLES, FORBIDDEN_RUN_AS
@@ -86,7 +87,7 @@ def list_automations() -> list[dict]:
 def get_automation(name: str) -> dict:
 	hub_user()
 	doc = frappe.get_doc("Agent Automation", name)
-	doc.check_permission("read")
+	check_doc_permission(doc, "read")
 	out = {field: doc.get(field) for field in FORM_FIELDS}
 	out.update(
 		name=doc.name,
@@ -113,9 +114,9 @@ def automation_options() -> dict:
 	hub_user()
 	privileged = frappe.get_all("Has Role", filters={"parenttype": "User", "role": ("in", list(FORBIDDEN_ROLES))}, pluck="parent")
 	return {
-		"agents": frappe.get_list("Flow Agent", filters={"enabled": 1}, fields=["name", "title"], limit=LIMIT),
+		"agents": frappe.get_list("Flow Agent", filters={"enabled": 1}, fields=["name", "title"], limit=LIMIT) if can_list("Flow Agent") else [],
 		"functions": frappe.get_list("AI Function", fields=["name", "title"], limit=LIMIT) if frappe.has_permission("AI Function", "read") else [],
-		"automations": frappe.get_list("Agent Automation", fields=["name", "title", "primary_doctype"], limit=LIMIT),
+		"automations": frappe.get_list("Agent Automation", fields=["name", "title", "primary_doctype"], limit=LIMIT) if can_list("Agent Automation") else [],
 		"workflows": frappe.get_list("Automation Workflow", fields=["name", "title"], limit=LIMIT) if frappe.has_permission("Automation Workflow", "read") else [],
 		"users": frappe.get_all("User", filters={"enabled": 1, "user_type": "System User", "name": ("not in", [*FORBIDDEN_RUN_AS, *privileged])}, fields=["name", "full_name"], order_by="name", limit=LIMIT),
 	}
@@ -128,10 +129,10 @@ def save_automation(values: str | dict, name: str | None = None) -> dict:
 	data = _values(values)
 	if name:
 		doc = frappe.get_doc("Agent Automation", name)
-		doc.check_permission("write")
+		check_doc_permission(doc, "write")
 	else:
 		doc = frappe.new_doc("Agent Automation")
-		doc.check_permission("create")
+		check_doc_permission(doc, "create")
 	for field in FORM_FIELDS:
 		if field in data and field != "workflow":
 			doc.set(field, data[field] if data[field] != "" else None)
@@ -148,7 +149,7 @@ def save_automation(values: str | dict, name: str | None = None) -> dict:
 def set_automation_enabled(name: str, enabled: int) -> dict:
 	hub_user()
 	doc = frappe.get_doc("Agent Automation", name)
-	doc.check_permission("write")
+	check_doc_permission(doc, "write")
 	doc.enabled = 1 if cint(enabled) else 0
 	doc.save()
 	return get_automation(name)
@@ -157,7 +158,7 @@ def set_automation_enabled(name: str, enabled: int) -> dict:
 @frappe.whitelist(methods=["GET"])
 def sample_records(doctype: str, search: str | None = None) -> list[dict]:
 	hub_user()
-	frappe.has_permission(doctype, "read", throw=True)
+	require_permission(doctype, "read")
 	meta = frappe.get_meta(doctype)
 	fields = ["name"] + ([meta.title_field] if meta.title_field and meta.title_field != "name" else [])
 	return frappe.get_list(doctype, fields=fields, or_filters={"name": ("like", f"%{search}%")} if search else None, order_by="modified desc", limit=10)
@@ -165,7 +166,7 @@ def sample_records(doctype: str, search: str | None = None) -> list[dict]:
 
 def _record(doctype: str, record_name: str):
 	record = frappe.get_doc(doctype, record_name)
-	record.check_permission("read")
+	check_doc_permission(record, "read")
 	return record
 
 

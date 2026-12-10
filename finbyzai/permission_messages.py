@@ -152,6 +152,21 @@ def check_doc_permission(doc, ptype: str = "read", action: str | None = None) ->
 		_refuse(doc.doctype, ptype, doc, action, log_size)
 
 
+def can_list(doctype: str) -> bool:
+	"""What `frappe.get_list` needs (Select or Read), checked without core's popup.
+
+	`frappe.get_list` queues "Insufficient Permission for ..." before it raises, so catching
+	its PermissionError still shows that popup. Check first instead.
+	"""
+	return bool(frappe.has_permission(doctype, "select") or frappe.has_permission(doctype, "read"))
+
+
+def require_list_permission(doctype: str, action: str | None = None) -> None:
+	"""Refuse with the standard message where `frappe.get_list` would raise its own."""
+	if not can_list(doctype):
+		throw_no_permission(doctype, "read", action=action)
+
+
 def role_refusal_text(what: str, roles) -> str:
 	"""Plain text (no HTML) for APIs whose app shows the message as it is, such as the workflow app."""
 	shown = [role for role in sorted(set(roles)) if role not in HIDDEN_ROLES]

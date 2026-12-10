@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 
 import frappe
 from frappe import _
+from finbyzai.permission_messages import check_doc_permission, require_permission
 
 DEFAULT_HOSTS = ("github.com", "gitlab.com")
 CLONE_TIMEOUT = 60
@@ -55,7 +56,7 @@ def import_from_git(url: str) -> dict:
 
 def import_from_zip(file_url: str) -> dict:
 	file = frappe.get_doc("File", {"file_url": file_url})
-	file.check_permission("read")
+	check_doc_permission(file, "read")
 	folder = Path(tempfile.mkdtemp(prefix="finbyzai_skills_"))
 	try:
 		with zipfile.ZipFile(file.get_full_path()) as archive:
@@ -116,7 +117,7 @@ def parse(path: Path) -> tuple[str, str, str]:
 
 @frappe.whitelist(methods=["POST"])
 def import_skills(git_url: str | None = None, zip_file_url: str | None = None) -> dict:
-	frappe.has_permission("Flow Skill", "create", throw=True)
+	require_permission("Flow Skill", "create")
 	if git_url:
 		return import_from_git(git_url)
 	if zip_file_url:

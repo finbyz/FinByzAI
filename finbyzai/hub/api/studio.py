@@ -12,6 +12,7 @@ from typing import Any
 
 import frappe
 from frappe import _
+from finbyzai.permission_messages import check_doc_permission, require_list_permission
 from frappe.utils import flt, get_first_day, getdate, nowdate
 
 LIMIT = 200
@@ -95,6 +96,7 @@ def list_agents(search: str | None = None, engine: str | None = None, status: st
 	if status in ("Enabled", "Disabled"):
 		filters["enabled"] = 1 if status == "Enabled" else 0
 	or_filters = {"title": ("like", f"%{search}%"), "name": ("like", f"%{search}%")} if search else None
+	require_list_permission("Flow Agent")
 	agents = frappe.get_list(
 		"Flow Agent",
 		filters=filters,
@@ -162,7 +164,7 @@ def get_agent(name: str) -> dict:
 	"""One agent for the editor: Flow Agent, its profile, budget, tools, skills, knowledge, automations."""
 	hub_user()
 	agent = frappe.get_doc("Flow Agent", name)
-	agent.check_permission("read")
+	check_doc_permission(agent, "read")
 	profile = frappe.db.get_value(
 		"AI Agent Profile", {"agent": name}, ["name", "engine", "owner_user", "grounding_mode", "channels_allowed", "notes", "widget_enabled"], as_dict=True
 	)
@@ -213,7 +215,7 @@ def save_agent(values: str | dict, name: str | None = None) -> dict:
 	data = _values(values)
 	if name:
 		agent = frappe.get_doc("Flow Agent", name)
-		agent.check_permission("write")
+		check_doc_permission(agent, "write")
 		if agent.is_system_generated:
 			extra = set(data) - LOCKED_FIELDS
 			if extra:
@@ -222,7 +224,7 @@ def save_agent(values: str | dict, name: str | None = None) -> dict:
 		if not data.get("title"):
 			frappe.throw(_("An agent needs a title."), frappe.ValidationError)
 		agent = frappe.new_doc("Flow Agent")
-		agent.check_permission("create")
+		check_doc_permission(agent, "create")
 	for field in ("title", "description", "enabled", "model", "max_iterations", "token_budget", "instructions", "public"):
 		if field in data:
 			agent.set(field, data[field])
@@ -283,6 +285,8 @@ def open_chat(agent: str) -> dict:
 @frappe.whitelist(methods=["GET"])
 def list_models() -> dict:
 	hub_user()
+	require_list_permission("Flow Provider")
+	require_list_permission("Flow Model")
 	providers = frappe.get_list("Flow Provider", fields=["name", "provider", "enabled", "base_url"], limit=LIMIT)
 	for provider in providers:
 		provider["has_key"] = bool(_has_password("Flow Provider", provider.name, "api_key"))
@@ -319,10 +323,10 @@ def save_provider(values: str | dict, name: str | None = None) -> dict:
 def _save_with_key(doctype: str, name: str | None, data: dict, fields: tuple[str, ...]) -> dict:
 	if name:
 		doc = frappe.get_doc(doctype, name)
-		doc.check_permission("write")
+		check_doc_permission(doc, "write")
 	else:
 		doc = frappe.new_doc(doctype)
-		doc.check_permission("create")
+		check_doc_permission(doc, "create")
 	for field in fields:
 		if field in data:
 			doc.set(field, data[field])
@@ -370,6 +374,7 @@ def test_model(model: str) -> dict:
 @frappe.whitelist(methods=["GET"])
 def list_knowledge_bases() -> list[dict]:
 	hub_user()
+	require_list_permission("Flow Knowledge Base")
 	bases = frappe.get_list("Flow Knowledge Base", fields=["name", "title", "enabled", "description", "is_system_generated"], limit=LIMIT)
 	for base in bases:
 		sources = frappe.get_all("Flow Knowledge Source", filters={"knowledge_base": base.name}, fields=["status", "chunk_count"])
@@ -436,6 +441,7 @@ def list_tools() -> dict:
 	used: dict[str, list[str]] = {}
 	for row in frappe.get_all("Flow Agent Tool", filters={"parenttype": "Flow Agent"}, fields=["parent", "tool"]):
 		used.setdefault(row.tool, []).append(row.parent)
+	require_list_permission("Flow Tool")
 	tools = frappe.get_list(
 		"Flow Tool",
 		fields=["name", "title", "type", "enabled", "requires_confirmation", "description", "summary", "is_system_generated"],
@@ -461,7 +467,7 @@ def set_tool_approval(tool: str, requires_confirmation: int) -> dict:
 	"""Whether a tool asks for approval. A tool declared in code keeps its own setting."""
 	hub_user()
 	doc = frappe.get_doc("Flow Tool", tool)
-	doc.check_permission("write")
+	check_doc_permission(doc, "write")
 	if doc.is_system_generated:
 		frappe.throw(_("{0} is declared in code. Its approval setting is set there.").format(tool), frappe.PermissionError)
 	doc.requires_confirmation = 1 if int(requires_confirmation) else 0
@@ -475,6 +481,7 @@ def set_tool_approval(tool: str, requires_confirmation: int) -> dict:
 @frappe.whitelist(methods=["GET"])
 def list_skills() -> list[dict]:
 	hub_user()
+	require_list_permission("Flow Skill")
 	return frappe.get_list(
 		"Flow Skill",
 		fields=["name", "title", "enabled", "is_global", "user_invocable", "is_system_generated", "app", "description"],
@@ -487,7 +494,7 @@ def list_skills() -> list[dict]:
 def get_skill(name: str) -> dict:
 	hub_user()
 	doc = frappe.get_doc("Flow Skill", name)
-	doc.check_permission("read")
+	check_doc_permission(doc, "read")
 	return {**{f: doc.get(f) for f in ("name", "title", "enabled", "is_global", "user_invocable", "description", "instructions", "app")}, "locked": bool(doc.is_system_generated), "can_write": bool(doc.has_permission("write"))}
 
 
@@ -497,12 +504,12 @@ def save_skill(values: str | dict, name: str | None = None) -> dict:
 	data = _values(values)
 	if name:
 		doc = frappe.get_doc("Flow Skill", name)
-		doc.check_permission("write")
+		check_doc_permission(doc, "write")
 		if doc.is_system_generated:
 			frappe.throw(_("{0} is declared in code.").format(name), frappe.PermissionError)
 	else:
 		doc = frappe.new_doc("Flow Skill")
-		doc.check_permission("create")
+		check_doc_permission(doc, "create")
 	for field in ("title", "enabled", "is_global", "user_invocable", "description", "instructions"):
 		if field in data:
 			doc.set(field, data[field])

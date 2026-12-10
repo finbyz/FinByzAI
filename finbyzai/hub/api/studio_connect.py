@@ -13,6 +13,7 @@ from frappe import _
 from frappe.utils import cint
 
 from finbyzai.hub.api.studio import LIMIT, _values, hub_user
+from finbyzai.permission_messages import check_doc_permission, require_list_permission
 
 # --- MCP servers -----------------------------------------------------------------------
 
@@ -42,10 +43,10 @@ def save_mcp_server(values: str | dict, name: str | None = None) -> dict:
 	data = _values(values)
 	if name:
 		doc = frappe.get_doc("MCP Server", name)
-		doc.check_permission("write")
+		check_doc_permission(doc, "write")
 	else:
 		doc = frappe.new_doc("MCP Server")
-		doc.check_permission("create")
+		check_doc_permission(doc, "create")
 	for field in ("title", "url", "auth_type", "header_name", "enabled", "api_key"):
 		if field in data and not (field == "api_key" and not data[field]):
 			doc.set(field, data[field])
@@ -67,7 +68,7 @@ def set_mcp_tool(server: str, tool_name: str, requires_approval: int | None = No
 	"""Approval and on/off per tool. A tool the server marks read only still keeps the admin's choice."""
 	hub_user()
 	doc = frappe.get_doc("MCP Server", server)
-	doc.check_permission("write")
+	check_doc_permission(doc, "write")
 	row = next((t for t in doc.tools if t.tool_name == tool_name), None)
 	if not row:
 		frappe.throw(_("{0} has no tool {1}. Sync the server first.").format(server, tool_name), frappe.DoesNotExistError)
@@ -105,6 +106,7 @@ def list_channels() -> dict:
 	hub_user()
 	from finbyzai.hub import engines
 
+	require_list_permission("Channel Gateway")
 	gateways = frappe.get_list(
 		"Channel Gateway",
 		fields=["name", "gateway_name", "adapter", "enabled", "run_as", "default_agent", "default_workflow", "after_hours_mode"],
@@ -129,6 +131,7 @@ def list_channels() -> dict:
 @frappe.whitelist(methods=["GET"])
 def list_api_keys() -> list[dict]:
 	hub_user()
+	require_list_permission("AI API Key")
 	keys = frappe.get_list(
 		"AI API Key",
 		fields=["name", "label", "key_type", "enabled", "owner_user", "key_id", "expires_on", "last_used", "scope_chat", "scope_run_function", "scope_read_runs", "allowed_origins"],
@@ -147,7 +150,7 @@ def create_api_key(values: str | dict) -> dict:
 	hub_user()
 	data = _values(values)
 	doc = frappe.new_doc("AI API Key")
-	doc.check_permission("create")
+	check_doc_permission(doc, "create")
 	doc.update(
 		{
 			"label": data.get("label"),
@@ -174,7 +177,7 @@ def revoke_api_key(name: str) -> dict:
 	"""Switch a key off at once. It is kept, so its past calls still show who used it."""
 	hub_user()
 	doc = frappe.get_doc("AI API Key", name)
-	doc.check_permission("write")
+	check_doc_permission(doc, "write")
 	doc.enabled = 0
 	doc.save()
 	return {"name": name, "enabled": 0}
@@ -185,7 +188,7 @@ def embed_snippet(key: str, agent: str) -> dict:
 	"""The script tag for the chat widget. Only a public key is embedded in a web page."""
 	hub_user()
 	doc = frappe.get_doc("AI API Key", key)
-	doc.check_permission("read")
+	check_doc_permission(doc, "read")
 	if doc.key_type != "Public":
 		frappe.throw(_("Only a public key can be placed in a web page."), frappe.ValidationError)
 	src = frappe.utils.get_url("/assets/finbyzai/js/finbyzai_widget.js")

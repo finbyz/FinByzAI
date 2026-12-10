@@ -22,7 +22,7 @@ from .configuration import (
 from .errors import AutomationError, AutomationPermissionError, AutomationConflictError
 from .principal import preview_principal
 from .schema import parse_object, validate_graph
-from finbyzai.permission_messages import check_doc_permission
+from finbyzai.permission_messages import check_doc_permission, require_list_permission
 
 
 def _object(value: Any, label: str = "payload") -> dict:
@@ -1435,6 +1435,7 @@ def list_run_archives(start: int = 0, page_length: int = 20):
 @frappe.whitelist()
 def get_automation_analytics(workflow_id: str | None = None, days: int = 30):
 	registry.require_viewer()
+	require_list_permission("Automation Metric Daily", action=_("see analytics from"))
 	return observability.analytics(workflow_id, days=days)
 
 

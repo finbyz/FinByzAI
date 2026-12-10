@@ -30,6 +30,7 @@ from typing import Any
 import frappe
 from frappe import _
 from frappe.utils import get_first_day, getdate, now_datetime
+from finbyzai.permission_messages import require_permission
 
 ENGINE_DOCTYPE = "FinByzAI Engine"
 ENGINE_HOOK = "finbyzai_engines"
@@ -346,7 +347,7 @@ def ensure_service_user(engine: str, roles: list[str] | tuple[str, ...]) -> str:
 @frappe.whitelist(methods=["GET"])
 def list_engines() -> list[dict[str, Any]]:
 	"""Engines with their status and spend, and the Studio pages the user may open."""
-	frappe.has_permission(ENGINE_DOCTYPE, "read", throw=True)
+	require_permission(ENGINE_DOCTYPE, "read")
 	rows = frappe.get_list(
 		ENGINE_DOCTYPE,
 		fields=["app", "title", "version", "status", "enabled", "icon", "description", "settings_doctype", "spend_this_month", "last_error"],

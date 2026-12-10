@@ -8,6 +8,7 @@ import frappe
 from frappe import _
 
 from finbyzai.hub import functions
+from finbyzai.permission_messages import require_permission
 
 USER_ROLES = {"FinByzAI User", "FinByzAI Manager", "System Manager"}
 LONG_CALL_SECONDS = 20
@@ -25,9 +26,9 @@ def run_function(
 	"""Run AI Function `name`. A function with a timeout over 20 seconds runs in a background
 	job; the reply then has `job_id`, and `function_result(job_id)` gives the result later."""
 	require_hub_user()
-	frappe.has_permission("AI Function", "read", name, throw=True)
+	require_permission("AI Function", "read", doc=name)
 	if reference_doctype and reference_name:
-		frappe.has_permission(reference_doctype, "read", reference_name, throw=True)
+		require_permission(reference_doctype, "read", doc=reference_name)
 	values = _inputs(inputs)
 	if (frappe.db.get_value("AI Function", name, "timeout") or 60) > LONG_CALL_SECONDS:
 		job_id = f"finbyzai_function::{frappe.generate_hash(length=12)}"
@@ -67,7 +68,7 @@ def function_result(job_id: str) -> dict | None:
 def test_function(name: str, inputs: str) -> dict:
 	"""For the Test button: runs now, and adds the call's tokens and cost."""
 	require_hub_user()
-	frappe.has_permission("AI Function", "write", name, throw=True)
+	require_permission("AI Function", "write", doc=name)
 	result = functions.run_function(name, _inputs(inputs))
 	if result.get("ai_call"):
 		call = frappe.db.get_value("AI Call", result["ai_call"], ["total_tokens", "cost"], as_dict=True)
@@ -93,7 +94,7 @@ def search_knowledge(kb: str, query: str, limit: int = 8) -> list[dict]:
 	"""Passages from Flow knowledge base `kb`, for outside scripts (such as the SEO scripts
 	that read Pinecone today)."""
 	require_hub_user()
-	frappe.has_permission("Flow Knowledge Base", "read", kb, throw=True)
+	require_permission("Flow Knowledge Base", "read", doc=kb)
 	from finbyzai.hub import knowledge
 
 	return knowledge.retrieve([kb], query, min(int(limit or 8), 30))
@@ -102,7 +103,7 @@ def search_knowledge(kb: str, query: str, limit: int = 8) -> list[dict]:
 @frappe.whitelist(methods=["POST"])
 def run_knowledge_tests(knowledge_base: str | None = None, agent: str | None = None) -> str:
 	require_hub_user()
-	frappe.has_permission("Knowledge Test Run", "read", throw=True)
+	require_permission("Knowledge Test Run", "read")
 	from finbyzai.hub import knowledge_tests
 
 	return knowledge_tests.start_run(knowledge_base=knowledge_base, agent=agent)
