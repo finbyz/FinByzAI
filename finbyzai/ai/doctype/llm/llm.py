@@ -27,12 +27,23 @@ def model_credentials(llm_name, llm_provider):
 	models, still use the old LLM Provider."""
 	from finbyzai.hub import flow_bridge
 
-	if frappe.db.get_value("Flow Model", llm_name, "enabled"):
+	flow_model_exists = frappe.db.exists("Flow Model", llm_name)
+	if flow_model_exists and frappe.db.get_value("Flow Model", llm_name, "enabled"):
 		kwargs = flow_bridge.litellm_kwargs(llm_name)
 		api_key = _clean_api_key(kwargs.get("api_key"))
 		if api_key:
 			return api_key, kwargs.get("api_base")
 		# Flow has the model but no key yet: the old LLM Provider key keeps the agent working
+		frappe.log_error(
+			title="LLM falling back to legacy LLM Provider key",
+			message=f"Flow Model {llm_name} is enabled but has no API key; using legacy LLM Provider {llm_provider} instead.",
+		)
+	elif flow_model_exists:
+		# Flow Model exists for this name but is disabled: using the legacy key could be stale/unexpected.
+		frappe.log_error(
+			title="LLM falling back to legacy LLM Provider key",
+			message=f"Flow Model {llm_name} exists but is disabled; using legacy LLM Provider {llm_provider} instead.",
+		)
 	provider = frappe.get_doc("LLM Provider", llm_provider)
 	return _clean_api_key(provider.get_password("api_key", raise_exception=False)), provider.api_base or None
 

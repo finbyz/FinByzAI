@@ -339,8 +339,13 @@ class TestSkillImport(IsolatedTestCase):
 		skill = frappe.get_doc("Flow Skill", "hubtest-pdf-tips")
 		self.assertIn("# PDF tips", skill.instructions)
 		self.assertEqual(skill.description, "Tips for reading PDFs.")
-		# a second import updates it
-		self.assertEqual(skill_import.import_folder(root)["updated"], ["hubtest-pdf-tips"])
+		# AI-L7: without overwrite=True, a second import leaves the existing skill alone...
+		second = skill_import.import_folder(root)
+		self.assertEqual(second["updated"], [])
+		self.assertEqual(second["imported"], [])
+		self.assertTrue(any("hubtest-pdf-tips" in entry for entry in second["skipped"]))
+		# ...and only updates it when overwrite=True is passed explicitly.
+		self.assertEqual(skill_import.import_folder(root, overwrite=True)["updated"], ["hubtest-pdf-tips"])
 
 	def test_git_hosts_are_limited(self):
 		for url in ("http://github.com/a/b", "https://evil.example.com/a/b", "https://user:pw@github.com/a/b"):

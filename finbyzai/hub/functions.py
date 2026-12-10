@@ -181,6 +181,8 @@ class FunctionCall:
 		models = [model for model in (self.fn.model, self.fn.fallback_model) if model]
 		if self.fn.kind == "Image" and self.fn.get("image_llm"):
 			models = [IMAGE_LLM_PREFIX + self.fn.image_llm] + models
+		if not models:
+			frappe.throw(_("AI Function {0} has no model configured.").format(self.fn.name), FunctionError)
 		error = None
 		for model in models:
 			try:

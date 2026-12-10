@@ -134,3 +134,12 @@ class TestFunctions(IntegrationTestCase):
 		for name in ("classify", "job_skills_extractor", "faq_generator", "meeting_mom"):
 			self.assertTrue(frappe.db.get_value("AI Prompt", name, "published_version"), name)
 			self.assertEqual(frappe.db.get_value("AI Function", name, "is_system_generated"), 1)
+
+	def test_a_function_with_no_model_configured_raises_a_clean_error(self):
+		"""AI-L4: with no model/fallback_model, _with_models must raise FunctionError, not TypeError
+		from `raise None`."""
+		name = make_function("hubtest_no_model", "JSON")
+		frappe.db.set_value("AI Function", name, {"model": None, "fallback_model": None})
+		frappe.clear_document_cache("AI Function", name)
+		with self.assertRaises(functions.FunctionError):
+			functions.run_function(name, {"text": "anything"})

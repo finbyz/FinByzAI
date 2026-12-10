@@ -33,7 +33,7 @@ FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.S)
 REFERENCE = re.compile(r"(?:\]\(|`)((?:\./)?[\w.-]+/[\w./-]+\.\w+)[)`]")
 
 
-def import_from_git(url: str) -> dict:
+def import_from_git(url: str, overwrite: bool = False) -> dict:
 	parsed = urlparse(url or "")
 	hosts = frappe.conf.get("finbyzai_skill_hosts") or DEFAULT_HOSTS
 	if parsed.scheme != "https" or parsed.hostname not in hosts or parsed.username or parsed.password:
@@ -49,12 +49,12 @@ def import_from_git(url: str) -> dict:
 		)
 		if result.returncode != 0:
 			frappe.throw(_("Could not clone {0}: {1}").format(url, result.stderr[-300:]))
-		return import_folder(folder / "repo")
+		return import_folder(folder / "repo", overwrite=overwrite)
 	finally:
 		shutil.rmtree(folder, ignore_errors=True)
 
 
-def import_from_zip(file_url: str) -> dict:
+def import_from_zip(file_url: str, overwrite: bool = False) -> dict:
 	file = frappe.get_doc("File", {"file_url": file_url})
 	check_doc_permission(file, "read")
 	folder = Path(tempfile.mkdtemp(prefix="finbyzai_skills_"))
@@ -65,13 +65,19 @@ def import_from_zip(file_url: str) -> dict:
 				if not target.is_relative_to(folder.resolve()):
 					frappe.throw(_("The zip has a path outside its folder: {0}").format(member.filename))
 			archive.extractall(folder)
-		return import_folder(folder)
+		return import_folder(folder, overwrite=overwrite)
 	finally:
 		shutil.rmtree(folder, ignore_errors=True)
 
 
-def import_folder(root: Path) -> dict:
-	"""{"imported": [...], "updated": [...], "skipped": [...], "warnings": [...]}"""
+def import_folder(root: Path, overwrite: bool = False) -> dict:
+	"""{"imported": [...], "updated": [...], "skipped": [...], "warnings": [...]}
+
+	Existing non-system skills are only ever updated when `overwrite=True` is passed
+	explicitly. Otherwise they are reported as skipped, so a batch import never silently
+	overwrites someone else's skill, and never fails mid-batch with a PermissionError on a
+	skill the caller cannot write.
+	"""
 	report = {"imported": [], "updated": [], "skipped": [], "warnings": []}
 	files = sorted(path for path in root.rglob("SKILL.md") if ".git" not in path.parts)[:MAX_SKILLS]
 	for path in files:
@@ -85,6 +91,12 @@ def import_folder(root: Path) -> dict:
 		existing = frappe.db.exists("Flow Skill", name)
 		if existing and frappe.db.get_value("Flow Skill", name, "is_system_generated"):
 			report["skipped"].append(_("{0}: an app ships a skill with this name.").format(name))
+			continue
+		if existing and not overwrite:
+			report["skipped"].append(_("{0}: a skill with this name already exists (not overwritten).").format(name))
+			continue
+		if existing and not frappe.has_permission("Flow Skill", "write", doc=name):
+			report["skipped"].append(_("{0}: no permission to overwrite this skill.").format(name))
 			continue
 		doc = frappe.get_doc("Flow Skill", name) if existing else frappe.new_doc("Flow Skill")
 		doc.update({"title": name, "description": description, "instructions": body})
@@ -116,10 +128,11 @@ def parse(path: Path) -> tuple[str, str, str]:
 
 
 @frappe.whitelist(methods=["POST"])
-def import_skills(git_url: str | None = None, zip_file_url: str | None = None) -> dict:
+def import_skills(git_url: str | None = None, zip_file_url: str | None = None, overwrite: bool = False) -> dict:
 	require_permission("Flow Skill", "create")
+	overwrite = bool(frappe.utils.cint(overwrite) if isinstance(overwrite, str) else overwrite)
 	if git_url:
-		return import_from_git(git_url)
+		return import_from_git(git_url, overwrite=overwrite)
 	if zip_file_url:
-		return import_from_zip(zip_file_url)
+		return import_from_zip(zip_file_url, overwrite=overwrite)
 	frappe.throw(_("Give a git URL or a zip file."))
