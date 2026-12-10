@@ -11,12 +11,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt
+from frappe.utils import cint, flt, escape_html
 
 CHAIN_PREFIX = "CHAIN:"
 AGENT_NODE = "agent-action"
@@ -39,6 +40,7 @@ def execute_note(run, token, node, record, value_record, outputs) -> dict:
 	"""One comment on the record: result, cost and the run."""
 	config = node.get("config") or {}
 	title = frappe.db.get_value("Agent Automation", config.get("automation"), "title") or config.get("automation")
+	title = escape_html(title)
 	cost, calls = run_cost(run.name)
 	link = f'<a href="/app/automation-run/{run.name}">{run.name}</a>'
 	if config.get("ok"):
@@ -214,26 +216,46 @@ def run_for_records(automation: str, record_names: str | list, idempotency_key: 
 		frappe.throw(_("This automation has no Run button."), frappe.PermissionError)
 	if not _may_run(row):
 		frappe.throw(_("You may not use the agent of this automation."), frappe.PermissionError)
-	key = (idempotency_key or f"btn-{frappe.generate_hash(length=10)}")[:100]
+	user = frappe.session.user
+	key = _scope_key(user, idempotency_key or f"btn-{frappe.generate_hash(length=10)}")
 	if len(names) <= INLINE_LIMIT:
 		return {"queued": False, **_enroll_records(row, names, key)}
-	_set_progress(key, {"total": len(names), "done": 0, "enrolled": 0, "skipped": 0, "finished": False})
+	_set_progress(key, {"total": len(names), "done": 0, "enrolled": 0, "skipped": 0, "finished": False, "user": user})
 	frappe.enqueue(
 		"finbyzai.hub.agent_runtime.run_in_background",
 		queue="long",
 		automation=row.name,
 		names=names,
 		key=key,
+		user=user,
 		enqueue_after_commit=True,
 	)
 	return {"queued": True, "key": key, "count": len(names)}
 
 
-def run_in_background(automation: str, names: list[str], key: str) -> None:
+def _scope_key(user: str, key: str) -> str:
+	"""An idempotency/progress key scoped to the user who started it, so two different
+	users can never collide on, or observe, each other's progress key."""
+	return f"{user}:{key}"[:100]
+
+
+def run_in_background(automation: str, names: list[str], key: str, user: str) -> None:
 	row = frappe.db.get_value(
-		"Agent Automation", automation, ["name", "title", "agent", "ai_function", "workflow", "primary_doctype"], as_dict=True
+		"Agent Automation",
+		automation,
+		["name", "title", "agent", "ai_function", "workflow", "primary_doctype", "enabled", "status"],
+		as_dict=True,
 	)
-	state = {"total": len(names), "done": 0, "enrolled": 0, "skipped": 0, "reasons": [], "finished": False}
+	if not row or not row.enabled or row.status != "Active":
+		# The automation was disabled or deactivated after this job was queued (TOCTOU):
+		# refuse to run it now, rather than trust the state it had when enqueued.
+		frappe.log_error(
+			title="Agent automation run_in_background refused",
+			message=f"{automation} is disabled or inactive; its queued background run was skipped.",
+		)
+		_set_progress(key, {"total": len(names), "done": 0, "enrolled": 0, "skipped": len(names), "finished": True, "user": user, "refused": True})
+		return
+	state = {"total": len(names), "done": 0, "enrolled": 0, "skipped": 0, "reasons": [], "finished": False, "user": user}
 	for start in range(0, len(names), 20):
 		batch = names[start : start + 20]
 		result = _enroll_records(row, batch, key)
@@ -254,11 +276,23 @@ def run_in_background(automation: str, names: list[str], key: str) -> None:
 
 @frappe.whitelist(methods=["GET", "POST"])  # Desk frappe.xcall sends POST
 def bulk_status(key: str) -> dict[str, Any]:
-	return frappe.cache.get_value(f"{PROGRESS_KEY}:{key}") or {}
+	state = frappe.cache.get_value(f"{PROGRESS_KEY}:{key}") or {}
+	if not state:
+		return {}
+	owner = state.get("user")
+	if owner and owner != frappe.session.user and "System Manager" not in frappe.get_roles(frappe.session.user):
+		raise frappe.PermissionError(_("You may not see another user's run progress."))
+	return {k: v for k, v in state.items() if k != "user"}
 
 
 def _set_progress(key: str, state: dict) -> None:
 	frappe.cache.set_value(f"{PROGRESS_KEY}:{key}", dict(state), expires_in_sec=3600)
+
+
+def _occurrence_key(key: str, name: str) -> str:
+	"""A stable, collision-free occurrence key: truncating `f"{key}:{name}"` to 140 chars
+	let two distinct long record names collapse onto the same key, so hash instead."""
+	return hashlib.sha256(f"{key}:{name}".encode()).hexdigest()
 
 
 def _enroll_records(row, names: list[str], key: str) -> dict[str, Any]:
@@ -273,11 +307,17 @@ def _enroll_records(row, names: list[str], key: str) -> dict[str, Any]:
 				row.primary_doctype,
 				name,
 				source="MANUAL",
-				occurrence_key=f"{key}:{name}"[:140],
+				occurrence_key=_occurrence_key(key, name),
 				skip_limits=("concurrency",),
 			)
 		except Exception as exc:
-			skipped.append({"record": name, "reason": str(exc)[:140]})
+			frappe.log_error(
+				title="Agent automation enroll failed",
+				message=f"{row.name} on {row.primary_doctype} {name}: {exc}",
+			)
+			skipped.append(
+				{"record": name, "reason": _("Could not run this automation on {0}. See Error Log for details.").format(name)}
+			)
 			continue
 		if run:
 			enrolled += 1

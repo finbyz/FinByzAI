@@ -4,6 +4,11 @@
 (() => {
 	const METHOD = "finbyzai.hub.agent_runtime.";
 	const cache = {};
+	// one in-flight run per automation at a time, so a duplicate click cannot fire a
+	// second, overlapping run while the first is still polling for completion.
+	const running = {};
+	const POLL_MS = 1500;
+	const MAX_POLLS = 400; // ~10 minutes
 
 	const automations = async (doctype) => {
 		if (!cache[doctype]) {
@@ -14,23 +19,61 @@
 		return cache[doctype];
 	};
 
-	const run = async (automation, names, done) => {
-		const result = await frappe.xcall(METHOD + "run_for_records", {
-			automation: automation.name,
-			record_names: names,
-		});
-		if (result.queued) {
-			frappe.show_alert({
-				message: __("{0} runs on {1} records in the background.", [automation.title, result.count]),
-				indicator: "blue",
-			});
-		} else {
-			frappe.show_alert({
-				message: __("{0}: {1} started, {2} skipped.", [automation.title, result.enrolled, result.skipped_count]),
-				indicator: result.enrolled ? "green" : "orange",
-			});
+	const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+	const poll_until_done = async (key) => {
+		for (let attempt = 0; attempt < MAX_POLLS; attempt++) {
+			await sleep(POLL_MS);
+			let state;
+			try {
+				state = await frappe.xcall(METHOD + "bulk_status", { key }, "GET");
+			} catch (e) {
+				return null; // the caller may no longer own this key, or it expired; stop quietly
+			}
+			if (state && state.finished) return state;
 		}
-		if (done) done();
+		return null;
+	};
+
+	const run = async (automation, names, done) => {
+		if (!names || !names.length) {
+			frappe.show_alert({ message: __("Select at least one record first."), indicator: "orange" });
+			return;
+		}
+		if (running[automation.name]) {
+			frappe.show_alert({ message: __("{0} is already running.", [automation.title]), indicator: "orange" });
+			return;
+		}
+		running[automation.name] = true;
+		try {
+			const idempotency_key = `${automation.name}:${frappe.utils.get_random(10)}`;
+			const result = await frappe.xcall(METHOD + "run_for_records", {
+				automation: automation.name,
+				record_names: names,
+				idempotency_key,
+			});
+			if (result.queued) {
+				frappe.show_alert({
+					message: __("{0} runs on {1} records in the background.", [automation.title, result.count]),
+					indicator: "blue",
+				});
+				const state = await poll_until_done(result.key);
+				if (state) {
+					frappe.show_alert({
+						message: __("{0}: {1} started, {2} skipped.", [automation.title, state.enrolled, state.skipped]),
+						indicator: state.enrolled ? "green" : "orange",
+					});
+				}
+			} else {
+				frappe.show_alert({
+					message: __("{0}: {1} started, {2} skipped.", [automation.title, result.enrolled, result.skipped_count]),
+					indicator: result.enrolled ? "green" : "orange",
+				});
+			}
+		} finally {
+			running[automation.name] = false;
+			if (done) done();
+		}
 	};
 
 	$(document).on("form-refresh", async (event, frm) => {

@@ -145,9 +145,70 @@ class TestButtons(AutomationTestCase):
 		enqueue.assert_called_once()
 		self.assertEqual(agent_runtime.bulk_status(result["key"])["finished"], False)
 		with patch.object(frappe.db, "commit"), patch.object(frappe, "publish_progress"):
-			agent_runtime.run_in_background(automation.name, leads, result["key"])
+			agent_runtime.run_in_background(automation.name, leads, result["key"], frappe.session.user)
 		state = agent_runtime.bulk_status(result["key"])
 		self.assertEqual((state["finished"], state["total"], state["done"], state["enrolled"]), (True, 7, 7, 7), state)
+		self.assertNotIn("user", state)  # the owner is never handed back to the caller
+
+	def test_bulk_status_is_scoped_to_the_user_who_started_it(self):
+		automation = self.automation(title="Hub test bulk ownership")
+		leads = [self.lead(f"Hub Bulk Owner {index}").name for index in range(7)]
+		other = "hub-bulk-other@example.com"
+		if not frappe.db.exists("User", other):
+			frappe.get_doc(
+				{"doctype": "User", "email": other, "first_name": "Other", "send_welcome_email": 0, "roles": [{"role": "FinByzAI User"}]}
+			).insert(ignore_permissions=True)
+		with patch.object(frappe, "enqueue"):
+			result = agent_runtime.run_for_records(automation.name, leads)
+		frappe.set_user(other)
+		with self.assertRaises(frappe.PermissionError):
+			agent_runtime.bulk_status(result["key"])
+		frappe.set_user("Administrator")  # a System Manager may still read any user's progress
+		agent_runtime.bulk_status(result["key"])  # must not raise
+
+	def test_idempotency_keys_are_scoped_per_user(self):
+		automation = self.automation(title="Hub test bulk idempotency scope")
+		leads = [self.lead(f"Hub Bulk Idem {index}").name for index in range(7)]
+		other = "hub-bulk-idem-other@example.com"
+		if not frappe.db.exists("User", other):
+			frappe.get_doc(
+				{"doctype": "User", "email": other, "first_name": "Idem Other", "send_welcome_email": 0, "roles": [{"role": "FinByzAI User"}]}
+			).insert(ignore_permissions=True)
+		with patch.object(frappe, "enqueue"):
+			mine = agent_runtime.run_for_records(automation.name, leads, idempotency_key="shared-key")
+			frappe.set_user(other)
+			theirs = agent_runtime.run_for_records(automation.name, leads, idempotency_key="shared-key")
+		self.assertNotEqual(mine["key"], theirs["key"])
+
+	def test_occurrence_keys_do_not_collide_after_truncation(self):
+		long_a = "A" * 150
+		long_b = "B" * 150
+		self.assertNotEqual(
+			agent_runtime._occurrence_key("some-key", long_a), agent_runtime._occurrence_key("some-key", long_b)
+		)
+
+	def test_an_automation_disabled_after_queueing_is_not_run_in_the_background(self):
+		automation = self.automation(title="Hub test disabled toctou")
+		leads = [self.lead(f"Hub Disabled {index}").name for index in range(7)]
+		with patch.object(frappe, "enqueue"):
+			result = agent_runtime.run_for_records(automation.name, leads)
+		frappe.db.set_value("Agent Automation", automation.name, "enabled", 0)
+		with patch.object(frappe.db, "commit"), patch.object(frappe, "publish_progress"):
+			agent_runtime.run_in_background(automation.name, leads, result["key"], frappe.session.user)
+		self.assertEqual(
+			frappe.get_all("Automation Run", filters={"workflow": automation.workflow}, pluck="name"), []
+		)
+		state = agent_runtime.bulk_status(result["key"])
+		self.assertTrue(state["finished"])
+		self.assertEqual(state["enrolled"], 0)
+
+	def test_an_enroll_failure_does_not_leak_the_raw_exception(self):
+		automation = self.automation(title="Hub test safe error")
+		lead = self.lead("Hub Safe Error")
+		with patch.object(engine, "enroll", side_effect=RuntimeError("super secret internal detail")):
+			result = agent_runtime.run_for_records(automation.name, [lead.name])
+		self.assertEqual(result["skipped_count"], 1)
+		self.assertNotIn("super secret internal detail", result["skipped"][0]["reason"])
 
 	def test_a_user_who_may_not_use_the_agent_cannot_run_it(self):
 		automation = self.automation(title="Hub test perm")

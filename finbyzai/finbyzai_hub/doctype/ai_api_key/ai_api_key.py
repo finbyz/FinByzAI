@@ -53,14 +53,43 @@ class AIAPIKey(Document):
 		if not (self.allowed_origins or "").strip():
 			frappe.throw(_("A public key needs at least one allowed origin."))
 
+	# Simple fields that narrow or widen what a key can do. Changing any of these on someone
+	# else's key always needs the owner-right check, even if the key is disabled at the same time.
+	PERMISSION_FIELDS = (
+		"owner_user", "key_type", "allowed_origins", "scope_chat", "scope_run_function",
+		"scope_read_runs", "visitor_limit_per_hour", "ip_limit_per_hour", "rate_limit_per_minute",
+	)
+	# Child-table fields: compared by row identity, not `has_value_changed` (unreliable for tables).
+	PERMISSION_TABLE_FIELDS = ("allowed_agents", "allowed_functions")
+
 	def check_who_sets_owner(self):
 		"""Calls run as the owner, so nobody may make a key that gives them more than their own rights."""
 		if self.owner_user == "Guest":
 			frappe.throw(_("A key cannot be owned by Guest."))
-		# Anyone who may write keys can still switch off a key of another user.
-		switching_off = not (self.is_new() or self.enabled or self.has_value_changed("owner_user"))
-		if not switching_off:
+		# Anyone who may write keys can still switch a key of another user off, and only off:
+		# no other permission-relevant field may change in the same save.
+		switching_off_only = (
+			not self.is_new()
+			and self.has_value_changed("enabled")
+			and not self.enabled
+			and not any(self.has_value_changed(field) for field in self.PERMISSION_FIELDS)
+			and not any(self._table_changed(field) for field in self.PERMISSION_TABLE_FIELDS)
+		)
+		if not switching_off_only:
 			self.require_right_to_act_as_owner()
+
+	def _table_changed(self, fieldname: str) -> bool:
+		before = self.get_doc_before_save()
+		previous_rows = {row.name for row in (before.get(fieldname) if before else [])}
+		current_rows = {row.name for row in (self.get(fieldname) or [])}
+		if previous_rows != current_rows:
+			return True
+		before_by_name = {row.name: row for row in (before.get(fieldname) if before else [])}
+		for row in self.get(fieldname) or []:
+			other = before_by_name.get(row.name)
+			if other is None or row.as_dict(no_default_fields=True) != other.as_dict(no_default_fields=True):
+				return True
+		return False
 
 	def require_right_to_act_as_owner(self):
 		user = frappe.session.user

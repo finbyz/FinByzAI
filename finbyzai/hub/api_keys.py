@@ -65,21 +65,28 @@ def origins(key) -> list[str]:
 # --- checking a call -------------------------------------------------------------------
 
 
+AUTH_FAILURE_LIMIT = 20
+AUTH_FAILURE_WINDOW = 60
+
+
 def authenticate(scope: str) -> Caller:
 	"""The caller of this request, or an error. Every failure to authenticate looks the same."""
 	raw = (frappe.get_request_header(KEY_HEADER) or "").strip()
 	key_id, _dot, secret = raw.partition(".")
+	_check_auth_failure_throttle(key_id)
 	name = frappe.db.get_value(KEY, {"key_id": key_id}) if key_id else None
 	key = frappe.get_doc(KEY, name) if name else None
 	if not _credentials_ok(key, secret):
-		_deny()
+		_deny(key_id)
 	if not key.enabled or (key.expires_on and key.expires_on <= now_datetime()):
-		_deny()
+		_deny(key_id)
+	if key.owner_user == "Guest":
+		_deny(key_id)  # a key cannot be owned by Guest; refuse rather than run anonymously
 	if not key.get(SCOPES[scope]):
 		frappe.throw(_("This key is not allowed to do that."), frappe.PermissionError)
 	owner_active = frappe.db.get_value("User", key.owner_user, "enabled")
 	if not owner_active:
-		_deny()
+		_deny(key_id)
 	origin = _check_origin(key)
 	if not hit(f"key:{key.name}", key.rate_limit_per_minute or 60, 60):
 		frappe.throw(_("Too many calls. Try again in a minute."), frappe.TooManyRequestsError)
@@ -96,7 +103,29 @@ def _credentials_ok(key, secret: str) -> bool:
 	return hmac.compare_digest(key.secret_hash or NO_SECRET, hash_secret(secret))
 
 
-def _deny():
+def _auth_failure_bucket(key_id: str) -> str:
+	ip = getattr(frappe.local, "request_ip", None) or "unknown"
+	return f"authfail:{key_id or 'none'}:{ip}"
+
+
+def _check_auth_failure_throttle(key_id: str) -> None:
+	"""Refuse outright once this key id / IP pair has failed authentication too often recently,
+	so a brute-force guesser cannot keep probing secrets at full speed."""
+	bucket = frappe.cache.make_key(f"finbyzai-ratelimit:{_auth_failure_bucket(key_id)}", shared=True)
+	count = frappe.cache.get(bucket) or 0  # raw redis get: `bucket` is already a made key, like incrby below
+	if int(count) >= AUTH_FAILURE_LIMIT:
+		frappe.throw(_("Too many failed attempts. Try again later."), frappe.TooManyRequestsError)
+
+
+def _record_auth_failure(key_id: str) -> None:
+	bucket = frappe.cache.make_key(f"finbyzai-ratelimit:{_auth_failure_bucket(key_id)}", shared=True)
+	count = frappe.cache.incrby(bucket, 1)
+	if count == 1:
+		frappe.cache.expire(bucket, AUTH_FAILURE_WINDOW)
+
+
+def _deny(key_id: str | None = None):
+	_record_auth_failure(key_id or "")
 	frappe.throw(_("Invalid or expired API key."), frappe.AuthenticationError)
 
 
@@ -158,7 +187,12 @@ def chat_user(caller: Caller, agent: str) -> str:
 	"""Who the agent runs as: the key's owner, or for a visitor the agent's own service user."""
 	if not caller.public:
 		return caller.user
-	return frappe.db.get_value("AI Agent Profile", {"agent": agent}, "widget_run_as")
+	from finbyzai.workflow_builder.flow_steps import run_as_problems
+
+	user = frappe.db.get_value("AI Agent Profile", {"agent": agent}, "widget_run_as")
+	if run_as_problems(user):
+		frappe.throw(_("This agent's visitor chat is misconfigured."), frappe.PermissionError)
+	return user
 
 
 # --- anonymous visitors ----------------------------------------------------------------

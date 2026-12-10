@@ -155,12 +155,25 @@ def process_due() -> None:
 	recover()
 	due = frappe.get_all(
 		OUTBOX,
-		filters=[["status", "in", list(OPEN)], ["modified", "<", add_to_date(now_datetime(), minutes=-1)]],
+		filters=[
+			["status", "in", list(OPEN)],
+			["modified", "<", add_to_date(now_datetime(), minutes=-1)],
+		],
+		or_filters=[
+			["next_try", "in", (None, "")],
+			["next_try", "<=", now_datetime()],
+		],
 		pluck="name",
 		limit=100,
 	)
 	for name in due:
-		frappe.enqueue("finbyzai.hub.channels.outbox.send", name=name, queue="short")
+		frappe.enqueue(
+			"finbyzai.hub.channels.outbox.send",
+			name=name,
+			queue="short",
+			job_id=f"finbyzai_outbox::{name}",
+			deduplicate=True,
+		)
 
 
 def recover() -> int:

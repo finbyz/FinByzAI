@@ -1629,6 +1629,92 @@ class TestAutomationAuthoring(IntegrationTestCase):
 		)
 		self.assertEqual(frappe.db.get_value("Automation Run", run_name, "status"), "COMPLETED")
 
+	def test_create_note_and_add_comment_escape_record_html(self):
+		payload = "<img src=x onerror=alert(1)>"
+		lead = frappe.get_doc({"doctype": "Lead", "first_name": "XSS Certification", "job_title": payload}).insert()
+		created = create_workflow_record("XSS escaping check", "Lead")
+		graph = created["graph"]
+		graph["nodes"].extend(
+			[
+				{
+					"id": "note",
+					"type": "action.create_note",
+					"type_version": 1,
+					"config": {"title": "{{ doc.job_title }}", "content": "{{ doc.job_title }}"},
+				},
+				{
+					"id": "comment",
+					"type": "action.add_comment",
+					"type_version": 1,
+					"config": {"content": "{{ doc.job_title }}"},
+				},
+			]
+		)
+		graph["edges"] = [{"id": "edge-1", "source": "trigger-1", "source_handle": "default", "target": "note"}]
+		graph["edges"].append({"id": "edge-2", "source": "note", "source_handle": "default", "target": "comment"})
+		saved = save_workflow_draft(created["workflow"], 0, graph)
+		self.assertTrue(saved["valid"], saved["validation"])
+		publish_workflow(created["workflow"], saved["draft_revision"])
+		run_name = enroll(created["workflow"], "Lead", lead.name, source="MANUAL", occurrence_key="xss")
+		while token_name := frappe.db.get_value("Automation Run Token", {"run": run_name, "status": "READY"}, "name"):
+			execute_token(token_name)
+
+		note_output = frappe.parse_json(
+			frappe.db.get_value("Automation Run Token", {"run": run_name, "node_id": "note"}, "output_json")
+		)
+		note_content = frappe.db.get_value("Note", note_output["note"], "content")
+		note_title = frappe.db.get_value("Note", note_output["note"], "title")
+		self.assertNotIn("<img", note_content)
+		self.assertIn("&lt;img", note_content)
+		self.assertNotIn("<img", note_title)
+
+		comment = frappe.get_all(
+			"Comment",
+			filters={"reference_doctype": "Lead", "reference_name": lead.name, "comment_type": "Comment"},
+			fields=["content"],
+		)
+		self.assertTrue(comment)
+		self.assertNotIn("<img", comment[0].content)
+		self.assertIn("&lt;img", comment[0].content)
+
+	def test_create_note_is_skipped_without_note_create_permission(self):
+		lead = frappe.get_doc({"doctype": "Lead", "first_name": "Note Permission Certification"}).insert()
+		created = create_workflow_record("Note permission check", "Lead")
+		graph = created["graph"]
+		graph["nodes"].append(
+			{
+				"id": "note",
+				"type": "action.create_note",
+				"type_version": 1,
+				"config": {"title": "Blocked note", "content": "Should not be created."},
+			}
+		)
+		graph["edges"] = [{"id": "edge-1", "source": "trigger-1", "source_handle": "default", "target": "note"}]
+		saved = save_workflow_draft(created["workflow"], 0, graph)
+		self.assertTrue(saved["valid"], saved["validation"])
+		publish_workflow(created["workflow"], saved["draft_revision"])
+		run_name = enroll(created["workflow"], "Lead", lead.name, source="MANUAL", occurrence_key="note-denied")
+
+		real_has_permission = frappe.has_permission
+
+		def _deny_note_create(doctype, ptype=None, *args, **kwargs):
+			if doctype == "Note" and ptype == "create":
+				return False
+			return real_has_permission(doctype, ptype, *args, **kwargs)
+
+		notes_before = frappe.db.count("Note")
+		with patch.object(frappe, "has_permission", side_effect=_deny_note_create):
+			while token_name := frappe.db.get_value("Automation Run Token", {"run": run_name, "status": "READY"}, "name"):
+				execute_token(token_name)
+
+		self.assertEqual(frappe.db.count("Note"), notes_before)
+		note_output = frappe.parse_json(
+			frappe.db.get_value("Automation Run Token", {"run": run_name, "node_id": "note"}, "output_json")
+		)
+		self.assertIsNone(note_output["note"])
+		self.assertEqual(note_output.get("skipped"), "no_create_permission")
+		self.assertEqual(frappe.db.get_value("Automation Run", run_name, "status"), "COMPLETED")
+
 	def test_stale_external_effect_requires_operator_reconciliation_without_resending(self):
 		lead = frappe.get_doc(
 			{"doctype": "Lead", "first_name": "External Recovery", "email_id": "recovery@example.com"}

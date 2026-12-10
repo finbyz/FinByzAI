@@ -121,6 +121,32 @@ class TestContract(ChannelTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			self.make_gateway(gateway_name="Bad2", run_as=STAFF)  # System Manager
 
+	def test_gateway_run_as_must_be_an_enabled_user(self):
+		disabled = "channel-disabled-svc@example.com"
+		_user(disabled, ["FinByzAI User"])
+		frappe.db.set_value("User", disabled, "enabled", 0)
+		with self.assertRaises(frappe.ValidationError):
+			self.make_gateway(gateway_name="Bad3", run_as=disabled)
+
+	def test_a_manager_cannot_set_gateway_run_as_to_a_user_with_roles_they_lack(self):
+		manager = "channel-gateway-manager@example.com"
+		_user(manager, ["FinByzAI Manager"])
+		powerful = "channel-powerful-svc@example.com"
+		_user(powerful, ["FinByzAI User", "Sales Manager"])  # a role the manager does not hold
+		frappe.set_user(manager)
+		with self.assertRaises(frappe.ValidationError):
+			self.make_gateway(gateway_name="Bad4", run_as=powerful)
+
+	def test_runtime_refuses_a_gateway_run_as_user_disabled_after_save(self):
+		from finbyzai.hub.channels import pipeline
+
+		frappe.db.set_value("User", SERVICE, "enabled", 0)
+		self.addCleanup(frappe.db.set_value, "User", SERVICE, "enabled", 1)
+		with patch.object(frappe, "set_user") as mock_set_user, patch.object(frappe, "log_error") as mock_log:
+			pipeline.receive_job(self.gateway.name, [])
+			mock_set_user.assert_not_called()
+			mock_log.assert_called_once()
+
 	def test_webhook_verifies_then_queues_normalised_messages(self):
 		from finbyzai.hub.channels import api
 
@@ -412,6 +438,28 @@ class TestOutbox(ChannelTestCase):
 		name = self.queued()
 		self.gateway.db_set("enabled", 0)
 		self.assertEqual(outbox.send(name), "Blocked")
+
+	def test_process_due_does_not_enqueue_a_retry_row_before_its_next_try(self):
+		"""AI-L8: a Retry row with a future next_try must not be re-enqueued every minute."""
+		FakeAdapter.results = [channels.SendResult(channels.TRANSIENT, error="503")]
+		name = self.queued()
+		self.assertEqual(outbox.send(name), "Retry")
+		frappe.db.set_value("Channel Outbox", name, "modified", add_to_date(now_datetime(), minutes=-5), update_modified=False)
+		# next_try is in the future (set by the transient-failure backoff above).
+		with patch("frappe.enqueue") as enqueue:
+			outbox.process_due()
+			self.assertFalse(any(call.kwargs.get("name") == name for call in enqueue.call_args_list))
+
+	def test_process_due_enqueues_with_a_deduplicating_job_id(self):
+		"""AI-L8: re-enqueuing a due row every minute must not pile up duplicate jobs."""
+		name = self.queued()
+		frappe.db.set_value("Channel Outbox", name, "modified", add_to_date(now_datetime(), minutes=-5), update_modified=False)
+		with patch("frappe.enqueue") as enqueue:
+			outbox.process_due()
+			matching = [call for call in enqueue.call_args_list if call.kwargs.get("name") == name]
+			self.assertEqual(len(matching), 1)
+			self.assertEqual(matching[0].kwargs.get("job_id"), f"finbyzai_outbox::{name}")
+			self.assertTrue(matching[0].kwargs.get("deduplicate"))
 
 
 class TestRouting(ChannelTestCase):

@@ -52,7 +52,14 @@ def receive(gateway: str, messages: list[channels.InboundMessage | dict]) -> lis
 def receive_job(gateway: str, messages: list[dict]) -> None:
 	"""Background job form of `receive`, for the webhook. The webhook runs as Guest, so the
 	job takes the gateway's service user."""
-	frappe.set_user(frappe.db.get_value("Channel Gateway", gateway, "run_as"))  # nosemgrep: frappe-setuser -- the job runs as the gateway's named service user, never as Administrator
+	from finbyzai.workflow_builder.flow_steps import run_as_problems
+
+	run_as = frappe.db.get_value("Channel Gateway", gateway, "run_as")
+	problems = run_as_problems(run_as)
+	if problems:
+		frappe.log_error(title="Channel Gateway run_as refused at runtime", message=f"{gateway}: {problems[0]}")
+		return
+	frappe.set_user(run_as)  # nosemgrep: frappe-setuser -- the job runs as the gateway's named service user, never as Administrator
 	receive(gateway, messages)
 
 

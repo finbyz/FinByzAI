@@ -40,11 +40,11 @@ class AIAgentProfile(Document):
 			frappe.throw(_("Choose the gateway that receives a hand-off."))
 
 	def check_run_as(self):
-		user = self.widget_run_as
-		if not user:
-			frappe.throw(_("Choose the user visitor chats run as."))
-		if user in ("Administrator", "Guest") or "System Manager" in frappe.get_roles(user):
-			frappe.throw(_("Visitor chats must run as a named service user without the System Manager role."))
+		from finbyzai.workflow_builder.flow_steps import run_as_problems
+
+		problems = run_as_problems(self.widget_run_as, acting_user=frappe.session.user)
+		if problems:
+			frappe.throw(problems[0], frappe.ValidationError)
 
 	def check_tools(self):
 		allowed = {line.strip() for line in (self.widget_tools or "").splitlines() if line.strip()}

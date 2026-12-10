@@ -155,6 +155,28 @@ class TestKeys(ApiTestCase):
 		revoked.enabled = 0
 		revoked.save()
 
+	def test_a_manager_cannot_change_other_fields_while_disabling_someone_elses_key(self):
+		manager = "api-key-manager-2@example.com"
+		_user(manager, ["FinByzAI Manager", "Flow User"])
+		others, _full = self.key(label="others-2")
+		frappe.set_user(manager)
+		doc = frappe.get_doc("AI API Key", others.name)
+		doc.enabled = 0
+		doc.allowed_origins = "https://evil.example.com"
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+
+	def test_a_manager_cannot_change_allowed_agents_while_disabling_someone_elses_key(self):
+		manager = "api-key-manager-3@example.com"
+		_user(manager, ["FinByzAI Manager", "Flow User"])
+		others, _full = self.key(label="others-3")
+		frappe.set_user(manager)
+		doc = frappe.get_doc("AI API Key", others.name)
+		doc.enabled = 0
+		doc.append("allowed_agents", {"agent": self.other_agent.name})
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+
 	def test_a_public_key_has_no_secret_and_one_agent(self):
 		key, full = self.public_key()
 		self.assertNotIn(".", full)
@@ -213,6 +235,28 @@ class TestNarrowing(ApiTestCase):
 
 
 class TestAuthentication(ApiTestCase):
+	def test_a_key_cannot_be_owned_by_guest(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.key(label="guest-owned", owner_user="Guest")
+
+	def test_authenticate_refuses_a_guest_owned_key_as_defence_in_depth(self):
+		key, full = self.key()
+		frappe.db.set_value("AI API Key", key.name, "owner_user", "Guest", update_modified=False)
+		self.call_as(full)
+		with self.assertRaises(frappe.AuthenticationError):
+			api_keys.authenticate("chat")
+
+	def test_repeated_failed_auth_attempts_are_throttled(self):
+		key, full = self.key()
+		key_id = full.split(".")[0]
+		for _attempt in range(api_keys.AUTH_FAILURE_LIMIT):
+			self.call_as(f"{key_id}.wrong")
+			with self.assertRaises(frappe.AuthenticationError):
+				api_keys.authenticate("chat")
+		self.call_as(full)  # even the right secret is refused once the bucket is exhausted
+		with self.assertRaises(frappe.TooManyRequestsError):
+			api_keys.authenticate("chat")
+
 	def test_a_valid_key_works_and_records_last_use(self):
 		key, full = self.key()
 		self.call_as(full)
@@ -422,6 +466,15 @@ class TestChatApi(ApiTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			v1.run_function("not-listed", {})
 
+	def test_run_function_rejects_malformed_json_inputs_cleanly(self):
+		"""AI-L4: malformed JSON `inputs` must raise ValidationError, not an unhandled ValueError."""
+		if not frappe.db.exists("AI Function", FUNCTION):
+			self.skipTest("no AI Function on this site")
+		key, full = self.key(scope_run_function=1, allowed_functions=[{"function": FUNCTION}])
+		self.call_as(full)
+		with self.assertRaises(frappe.ValidationError):
+			v1.run_function(FUNCTION, "{not valid json")
+
 	def test_the_ledger_tags_calls_with_engine_api_and_the_key(self):
 		key, _full = self.key()
 		with ledger.ai_context(api_key=key.name):
@@ -571,3 +624,27 @@ class TestWidgetRules(ApiTestCase):
 	def test_tools_must_be_listed(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.widget(self.key_doc, widget_tools="")
+
+	def test_run_as_must_be_an_enabled_user(self):
+		disabled = "api-disabled-svc@example.com"
+		_user(disabled, ["Flow User"])
+		frappe.db.set_value("User", disabled, "enabled", 0)
+		with self.assertRaises(frappe.ValidationError):
+			self.widget(self.key_doc, widget_run_as=disabled)
+
+	def test_a_manager_cannot_set_run_as_to_a_user_with_roles_they_lack(self):
+		manager = "api-widget-manager@example.com"
+		_user(manager, ["FinByzAI Manager", "Flow User"])
+		powerful = "api-powerful-svc@example.com"
+		_user(powerful, ["Flow User", "Sales Manager"])  # a role the manager does not hold
+		frappe.set_user(manager)
+		with self.assertRaises(frappe.ValidationError):
+			self.widget(self.key_doc, widget_run_as=powerful)
+
+	def test_runtime_refuses_a_widget_run_as_user_disabled_after_save(self):
+		profile = self.widget(self.key_doc)
+		frappe.db.set_value("User", SERVICE, "enabled", 0)
+		self.addCleanup(frappe.db.set_value, "User", SERVICE, "enabled", 1)
+		caller = api_keys.Caller(key=self.key_doc, user=None, origin=None)
+		with self.assertRaises(frappe.PermissionError):
+			api_keys.chat_user(caller, profile.agent)

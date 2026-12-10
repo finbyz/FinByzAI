@@ -1508,23 +1508,36 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 			raise AutomationError(_("The ToDo could not be created."))
 		result = {"doctype": "ToDo", "name": todo_name, "allocated_to": allocated_to}
 	elif node_type == "action.add_comment":
+		from frappe.utils import escape_html
+
 		check_execution_permission(record, "write")
 		comment = record.add_comment(
 			"Comment",
-			text=_render_record_text(config.get("content"), record),
+			text=escape_html(_render_record_text(config.get("content"), record)),
 			comment_email=current_execution_user(),
 		)
 		result = {"comment": comment.name if comment else None}
 	elif node_type == "action.create_note":
+		from frappe.utils import escape_html
+
 		check_execution_permission(record, "read")
-		note = frappe.get_doc(
-			{
-				"doctype": "Note",
-				"title": _render_record_text(config.get("title"), record)[:140],
-				"content": f"{_render_record_text(config.get('content'), record)}<p><a href=\"/app/{frappe.scrub(record.doctype).replace('_', '-')}/{record.name}\">{record.doctype} {record.name}</a></p>",
-			}
-		).insert(ignore_permissions=True)
-		result = {"note": note.name}
+		note_user = current_execution_user()
+		if not frappe.has_permission("Note", ptype="create", user=note_user):
+			frappe.log_error(
+				title="Workflow create_note refused",
+				message=f"{note_user} may not create a Note ({record.doctype} {record.name}).",
+			)
+			result = {"note": None, "skipped": "no_create_permission"}
+		else:
+			link = f'<p><a href="/app/{frappe.scrub(record.doctype).replace("_", "-")}/{escape_html(record.name)}">{escape_html(record.doctype)} {escape_html(record.name)}</a></p>'
+			note = frappe.get_doc(
+				{
+					"doctype": "Note",
+					"title": escape_html(_render_record_text(config.get("title"), record))[:140],
+					"content": f"{escape_html(_render_record_text(config.get('content'), record))}{link}",
+				}
+			).insert(ignore_permissions=True)
+			result = {"note": note.name}
 	elif node_type == "action.copy_record":
 		check_execution_permission(record, "read")
 		if not frappe.has_permission(record.doctype, ptype="create", user=current_execution_user()):
