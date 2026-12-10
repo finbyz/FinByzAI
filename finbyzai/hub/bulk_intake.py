@@ -18,20 +18,23 @@ BATCH = 25
 
 def start(name: str) -> None:
 	doc = frappe.get_doc("Knowledge Bulk Import", name)
+	if doc.status in ("Queued", "Running") and any(item.status == "Waiting" for item in doc.items):
+		return
 	if not doc.items:
 		_collect(doc)
 	doc.db_set("status", "Queued")
-	enqueue_batch(name)
+	enqueue_batch(name, 0)
 
 
-def enqueue_batch(name: str) -> None:
+def enqueue_batch(name: str, batch_num: int = 0) -> None:
 	frappe.enqueue(
 		"finbyzai.hub.bulk_intake.run_batch",
 		queue="long",
-		job_id=f"finbyzai_bulk::{name}",
+		job_id=f"finbyzai_bulk::{name}::{batch_num}",
 		deduplicate=True,
 		enqueue_after_commit=True,
 		name=name,
+		batch_num=batch_num,
 	)
 
 
@@ -47,7 +50,7 @@ def _collect(doc) -> None:
 def _folder_files(doc) -> list:
 	if not doc.folder:
 		return []
-	return frappe.get_all("File", filters={"folder": doc.folder, "is_folder": 0}, fields=["name", "file_name"], order_by="file_name asc")
+	return frappe.get_list("File", filters={"folder": doc.folder, "is_folder": 0}, fields=["name", "file_name"], order_by="file_name asc")
 
 
 def _zip_files(doc) -> list:
@@ -55,30 +58,42 @@ def _zip_files(doc) -> list:
 	zip_name = frappe.db.get_value("File", {"file_url": doc.zip_file}, "name")
 	if not zip_name:
 		frappe.throw(_("The zip file is not in the File Manager."))
-	unzipped = frappe.get_doc("File", zip_name).unzip()
+	zip_doc = frappe.get_doc("File", zip_name)
+	zip_doc.check_permission("read")
+	unzipped = zip_doc.unzip()
 	for file in unzipped:
 		file.db_set({"attached_to_doctype": doc.doctype, "attached_to_name": doc.name, "is_private": 1})
 	return [frappe._dict(name=f.name, file_name=f.file_name) for f in unzipped if not f.is_folder]
 
 
-def run_batch(name: str) -> None:
+def run_batch(name: str, batch_num: int = 0) -> None:
 	"""Send up to BATCH waiting items to Flow, then queue the next batch."""
 	doc = frappe.get_doc("Knowledge Bulk Import", name)
-	doc.status = "Running"
-	seen = _known_checksums(doc.knowledge_base)
-	waiting = [item for item in doc.items if item.status == "Waiting"][:BATCH]
-	for item in waiting:
-		_send(doc, item, seen)
-	refresh(doc)
-	doc.save(ignore_permissions=True)
-	if any(item.status == "Waiting" for item in doc.items):
-		frappe.db.commit()  # nosemgrep: frappe-manual-commit (each batch keeps its progress)
-		enqueue_batch(name)
+	try:
+		doc.status = "Running"
+		seen = _known_checksums(doc.knowledge_base)
+		waiting = [item for item in doc.items if item.status == "Waiting"][:BATCH]
+		for item in waiting:
+			_send(doc, item, seen)
+		refresh(doc)
+		doc.save(ignore_permissions=True)
+		if any(item.status == "Waiting" for item in doc.items):
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit (each batch keeps its progress)
+			enqueue_batch(name, batch_num + 1)
+	except Exception as exc:
+		frappe.db.rollback()
+		frappe.db.set_value("Knowledge Bulk Import", name, {"status": "Failed", "summary": str(exc)[:140]})
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit (persist Failed status before worker rollback)
+		frappe.log_error(title=f"Knowledge Bulk Import {name} failed")
+		raise
 
 
 def _send(doc, item, seen: set[str]) -> None:
 	try:
 		file = frappe.get_doc("File", item.file)
+		file.check_permission("read")
+		if doc.owner and doc.owner != frappe.session.user:
+			frappe.has_permission("File", "read", doc=file, user=doc.owner, throw=True)
 		checksum = hashlib.sha256(file.get_content() or b"").hexdigest()
 	except Exception as exc:
 		item.status, item.reason = "Failed", f"Could not read the file: {exc}"[:500]

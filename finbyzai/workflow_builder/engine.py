@@ -292,7 +292,10 @@ def _render_record_text(value, record) -> str:
 	if "{{" not in text and "{%" not in text:
 		return text
 	try:
-		return frappe.render_template(text, {"doc": record})
+		from jinja2.sandbox import SandboxedEnvironment
+
+		env = SandboxedEnvironment(finalize=lambda val: "" if val is None else val)
+		return env.from_string(text).render(doc=record)
 	except Exception as exc:
 		# A bad placeholder must not fail the run; keep the text as typed. Say so in the
 		# log, or a user later receives a literal "{{ doc.x }}" and nobody can tell why.

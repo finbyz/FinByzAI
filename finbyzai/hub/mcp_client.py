@@ -37,38 +37,81 @@ class MCPAuthRequired(MCPError):
 		self.www_authenticate = www_authenticate
 
 
+def _is_public_ip(ip_str: str) -> bool:
+	address = ipaddress.ip_address(ip_str)
+	return not (
+		address.is_private
+		or address.is_loopback
+		or address.is_link_local
+		or address.is_reserved
+		or address.is_multicast
+		or address.is_unspecified
+	)
+
+
+def resolve_public_ip(hostname: str, port: int, *, allow_internal: bool = False) -> str:
+	try:
+		infos = socket.getaddrinfo(hostname, port, proto=socket.IPPROTO_TCP)
+	except socket.gaierror:
+		frappe.throw(_("Cannot resolve {0}.").format(hostname))
+	if not infos:
+		frappe.throw(_("Cannot resolve {0}.").format(hostname))
+	if allow_internal:
+		return infos[0][4][0]
+	for info in infos:
+		if not _is_public_ip(info[4][0]):
+			frappe.throw(_("{0} points to an internal address. Outside servers only.").format(hostname))
+	return infos[0][4][0]
+
+
+def validate_public_url(url: str, *, allow_http: bool = False, allow_internal: bool = False) -> str:
+	parsed = urlparse(url or "")
+	allowed = ("https", "http") if allow_http else ("https",)
+	if parsed.scheme not in allowed or not parsed.hostname:
+		frappe.throw(_("Use an https address: {0}").format(url))
+	if not allow_internal:
+		port = parsed.port or (443 if parsed.scheme == "https" else 80)
+		resolve_public_ip(parsed.hostname, port, allow_internal=False)
+	return url
+
+
 def check_url(url: str) -> str:
 	"""Refuse URLs that are not http(s) or that resolve to a private, loopback,
 	link-local or reserved address. http is allowed only with site config
 	`finbyzai_mcp_allow_http` (for a local test server)."""
-	parsed = urlparse(url or "")
-	allowed = ("https", "http") if frappe.conf.get("finbyzai_mcp_allow_http") else ("https",)
-	if parsed.scheme not in allowed or not parsed.hostname:
-		frappe.throw(_("Use an https address: {0}").format(url))
-	if frappe.conf.get("finbyzai_mcp_allow_internal"):
-		return url
-	try:
-		infos = socket.getaddrinfo(parsed.hostname, parsed.port or 443, proto=socket.IPPROTO_TCP)
-	except socket.gaierror:
-		frappe.throw(_("Cannot resolve {0}.").format(parsed.hostname))
-	for info in infos:
-		address = ipaddress.ip_address(info[4][0])
-		if (
-			address.is_private
-			or address.is_loopback
-			or address.is_link_local
-			or address.is_reserved
-			or address.is_multicast
-			or address.is_unspecified
-		):
-			frappe.throw(_("{0} points to an internal address. Outside MCP servers only.").format(parsed.hostname))
-	return url
+	return validate_public_url(
+		url,
+		allow_http=bool(frappe.conf.get("finbyzai_mcp_allow_http")),
+		allow_internal=bool(frappe.conf.get("finbyzai_mcp_allow_internal")),
+	)
 
 
-def http_client(transport=None):
+def _pinned_transport(*, allow_internal: bool = False):
+	import httpcore
 	import httpx
 
-	return httpx.Client(timeout=TIMEOUT, follow_redirects=False, transport=transport)
+	class _PinnedPublicBackend(httpcore.SyncBackend):
+		def connect_tcp(self, host: str, port: int, timeout=None, local_address=None, socket_options=None):
+			target = resolve_public_ip(host, port, allow_internal=allow_internal)
+			return super().connect_tcp(
+				target,
+				port,
+				timeout=timeout,
+				local_address=local_address,
+				socket_options=socket_options,
+			)
+
+	transport = httpx.HTTPTransport()
+	transport._pool._network_backend = _PinnedPublicBackend()
+	return transport
+
+
+def http_client(transport=None, *, timeout: int = TIMEOUT):
+	import httpx
+
+	if transport is None:
+		transport = _pinned_transport(allow_internal=bool(frappe.conf.get("finbyzai_mcp_allow_internal")))
+	return httpx.Client(timeout=timeout, follow_redirects=False, transport=transport)
 
 
 class MCPClient:

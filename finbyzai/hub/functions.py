@@ -54,6 +54,10 @@ class FunctionCall:
 
 	def run(self) -> dict[str, Any]:
 		if self.fn.prepare_inputs:
+			from finbyzai.hub.registry import allowed_prepare_inputs
+
+			if not self.fn.is_system_generated or self.fn.prepare_inputs not in allowed_prepare_inputs():
+				frappe.throw(_("AI Function {0} has an untrusted prepare_inputs handler.").format(self.fn.name), FunctionError)
 			self.inputs = frappe.get_attr(self.fn.prepare_inputs)(dict(self.inputs))
 		if self.fn.kind == "Embedding":
 			return self._embedding()

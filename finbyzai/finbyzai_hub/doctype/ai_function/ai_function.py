@@ -10,6 +10,7 @@ SITE_FIELDS = {"model", "fallback_model", "image_llm", "enabled", "modified", "m
 
 class AIFunction(Document):
 	def validate(self):
+		self._validate_prepare_inputs()
 		self._validate_locked()
 		self._validate_models()
 		if self.output_schema:
@@ -28,6 +29,14 @@ class AIFunction(Document):
 				frappe.throw(_("{0} does not generate images.").format(self.image_llm))
 		if self.enabled and not (self.model or self.image_llm):
 			frappe.throw(_("Set a Model, or an Image Model for an Image function."), frappe.MandatoryError)
+
+	def _validate_prepare_inputs(self):
+		if self.flags.from_app_sync:
+			return
+		if (self.is_new() and self.is_system_generated) or (not self.is_new() and self.has_value_changed("is_system_generated")):
+			frappe.throw(_("Only app sync may mark an AI Function as system generated."))
+		if self.prepare_inputs and (not self.is_system_generated or self.is_new() or self.has_value_changed("prepare_inputs")):
+			frappe.throw(_("Only app-synced AI Functions may set prepare_inputs."))
 
 	def _validate_locked(self):
 		if not self.is_system_generated or self.flags.from_app_sync or self.is_new():

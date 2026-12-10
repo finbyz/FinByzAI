@@ -35,6 +35,11 @@ def sync() -> None:
 		_safely(f"AI Function {definition.get('name')}", sync_function, app, definition)
 
 
+def allowed_prepare_inputs() -> set[str]:
+	"""Dotted paths declared in enabled finbyzai_functions hooks."""
+	return {item["prepare_inputs"] for _app, item in _definitions("finbyzai_functions") if item.get("prepare_inputs")}
+
+
 def _definitions(hook: str):
 	from finbyzai.hub.engines import app_hooks
 
