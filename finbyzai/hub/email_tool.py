@@ -13,6 +13,7 @@ import hashlib
 import frappe
 from frappe import _
 from frappe.query_builder import DocType
+from pypika import functions as fn
 
 from finbyzai.hub.flow_bridge import tool
 
@@ -76,6 +77,7 @@ def deliver(
 	recipients = record_recipients(doc, recipient_field)
 	if not recipients:
 		frappe.throw(_("{0} {1} has no email address.").format(_(reference_doctype), reference_name))
+	recipients = [email.strip().lower() for email in recipients]
 	skipped = unsubscribed(recipients, reference_doctype, reference_name)
 	recipients = [email for email in recipients if email not in skipped]
 
@@ -99,22 +101,32 @@ def deliver(
 			"flow_session": flow_session,
 		}
 	)
+
+	savepoint = "ai_email_send"
+	frappe.db.savepoint(savepoint)
 	try:
 		log.insert(ignore_permissions=True)
 	except frappe.DuplicateEntryError:
 		return {"status": "already sent"}
 
-	from frappe.core.doctype.communication.email import make
+	try:
+		from frappe.core.doctype.communication.email import make
 
-	result = make(
-		doctype=reference_doctype,
-		name=reference_name,
-		subject=subject,
-		content=body,
-		recipients=recipients,
-		send_email=True,
-		email_template=template,
-	)
+		result = make(
+			doctype=reference_doctype,
+			name=reference_name,
+			subject=subject,
+			content=body,
+			recipients=recipients,
+			send_email=True,
+			email_template=template,
+		)
+	except Exception:
+		# make() failed: roll back the log row too, so the send_key is not permanently
+		# "used" and a legitimate retry with the same key can still go through.
+		frappe.db.rollback(save_point=savepoint)
+		raise
+
 	log.db_set("communication", result.get("name"))
 	return {"status": "sent", "communication": result.get("name"), "recipients": recipients, "skipped": skipped}
 
@@ -131,12 +143,18 @@ def record_recipients(doc, recipient_field: str | None) -> list[str]:
 
 
 def unsubscribed(emails: list[str], reference_doctype: str, reference_name: str) -> list[str]:
+	emails = [str(email or "").strip().lower() for email in emails if email]
+	if not emails:
+		return []
+
+	skipped = set()
+
 	unsubscribe = DocType("Email Unsubscribe")
 	rows = (
 		frappe.qb.from_(unsubscribe)
 		.select(unsubscribe.email)
 		.where(
-			unsubscribe.email.isin(emails)
+			fn.Lower(unsubscribe.email).isin(emails)
 			& (
 				(unsubscribe.global_unsubscribe == 1)
 				| (
@@ -148,7 +166,44 @@ def unsubscribed(emails: list[str], reference_doctype: str, reference_name: str)
 		.distinct()
 		.run(pluck=True)
 	)
-	return list(rows)
+	skipped.update(str(email or "").strip().lower() for email in rows)
+
+	# Lead: Do Not Contact / unsubscribed / disabled leads must not receive AI-sent emails.
+	lead = DocType("Lead")
+	lead_rows = (
+		frappe.qb.from_(lead)
+		.select(lead.email_id)
+		.where(
+			fn.Lower(lead.email_id).isin(emails)
+			& ((lead.unsubscribed == 1) | (lead.disabled == 1))
+		)
+		.distinct()
+		.run(pluck=True)
+	)
+	skipped.update(str(email or "").strip().lower() for email in lead_rows)
+
+	# Contact.unsubscribed
+	if frappe.get_meta("Contact").has_field("unsubscribed"):
+		contact = DocType("Contact")
+		contact_email = DocType("Contact Email")
+		contact_rows = (
+			frappe.qb.from_(contact)
+			.join(contact_email)
+			.on(contact_email.parent == contact.name)
+			.select(contact_email.email_id)
+			.where(fn.Lower(contact_email.email_id).isin(emails) & (contact.unsubscribed == 1))
+			.distinct()
+			.run(pluck=True)
+		)
+		skipped.update(str(email or "").strip().lower() for email in contact_rows)
+
+	# finbyzreach-wide suppression (bounces, complaints, manual suppressions), when installed.
+	if "finbyzreach" in frappe.get_installed_apps():
+		from finbyzreach.consent import suppressed_addresses
+
+		skipped.update(suppressed_addresses(emails).keys())
+
+	return [email for email in emails if email in skipped]
 
 
 def _default_key(*parts) -> str:

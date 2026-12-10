@@ -25,7 +25,14 @@ from finbyzai.hub import api_keys, functions, ledger
 
 CONVERSATION = "AI API Conversation"
 MAX_MESSAGE = 4000
-STREAM_SECONDS = 55
+# M8: a synchronous Gunicorn worker is held open for the whole stream. 55s was long enough
+# that a handful of concurrent guest connections could exhaust the worker pool; keep this
+# short and rely on MAX_CONCURRENT_STREAMS plus the widget's get_conversation poll for
+# anything that legitimately needs longer.
+STREAM_SECONDS = 18
+# How many _stream calls may be in flight at once, site-wide. Past this, a new stream is
+# refused up front (no worker held) with a "busy" event the widget can retry/poll against.
+MAX_CONCURRENT_STREAMS = 40
 POLL_SECONDS = 0.5
 PING_SECONDS = 10
 FINISHED = ("Completed", "Failed", "Denied")
@@ -123,7 +130,10 @@ def run_function(name: str, inputs: str | dict | None = None) -> dict:
 	caller = api_keys.authenticate("run_function")
 	if not api_keys.may_run_function(caller, name):
 		frappe.throw(_("This key cannot run that AI Function."), frappe.PermissionError)
-	values = json.loads(inputs) if isinstance(inputs, str) and inputs else (inputs or {})
+	try:
+		values = json.loads(inputs) if isinstance(inputs, str) and inputs else (inputs or {})
+	except ValueError:
+		frappe.throw(_("Inputs must be valid JSON."), frappe.ValidationError)
 	if not isinstance(values, dict):
 		frappe.throw(_("Inputs must be an object."), frappe.ValidationError)
 	with _as(caller.user), ledger.ai_context(api_key=caller.key.name):
@@ -276,35 +286,64 @@ def _sse(events) -> Response:
 	return response
 
 
+STREAM_CONCURRENCY_KEY = "finbyzai-stream-concurrency"
+
+
+@contextmanager
+def _stream_slot():
+	"""Caps how many _stream generators may be mid-flight at once, so a burst of guest
+	connections cannot each hold a worker for STREAM_SECONDS and exhaust the pool (M8).
+	Reuses the same cache counter pattern as api_keys.hit()/_record_auth_failure, but as a
+	live in-flight count (increment on entry, decrement on exit) rather than a fixed window."""
+	bucket = frappe.cache.make_key(STREAM_CONCURRENCY_KEY, shared=True)
+	count = frappe.cache.incrby(bucket, 1)
+	if count == 1:
+		frappe.cache.expire(bucket, STREAM_SECONDS * 4)  # safety net if a worker is killed mid-stream
+	if count > MAX_CONCURRENT_STREAMS:
+		frappe.cache.decrby(bucket, 1)
+		yield False
+		return
+	try:
+		yield True
+	finally:
+		frappe.cache.decrby(bucket, 1)
+
+
 def _stream(run: str):
 	"""Events for one run. The request has already committed, so each poll commits to see the
 	flow server's writes. After STREAM_SECONDS the client gets `pending` and reads
-	`get_conversation`."""
-	yield _event("run", {"run": run})
-	deadline = time.monotonic() + STREAM_SECONDS
-	last_ping = time.monotonic()
-	sent = 0
-	while time.monotonic() < deadline:
-		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- refresh the snapshot to read the flow server's writes
-		row = frappe.db.get_value("Flow Run", run, ["status", "output"], as_dict=True)
-		output = row.output or ""
-		if len(output) > sent:
-			yield _event("delta", {"text": output[sent:]})
-			sent = len(output)
-		if row.status in FINISHED:
-			if row.status == "Completed":
-				yield _event("message", {"text": output})
-			else:
-				yield _event("error", {"message": _("The agent could not answer. Try again.")})
+	`get_conversation`. Refuses to start (a `busy` event, no worker held) past
+	MAX_CONCURRENT_STREAMS."""
+	with _stream_slot() as acquired:
+		if not acquired:
+			yield _event("busy", {"run": run})
 			yield _event("done", {})
 			return
-		if row.status == "Paused":
-			yield _event("error", {"message": _("The agent needs approval it cannot get here.")})
-			yield _event("done", {})
-			return
-		if time.monotonic() - last_ping > PING_SECONDS:
-			last_ping = time.monotonic()
-			yield ": ping\n\n"
-		time.sleep(POLL_SECONDS)
-	yield _event("pending", {"run": run})
-	yield _event("done", {})
+		yield _event("run", {"run": run})
+		deadline = time.monotonic() + STREAM_SECONDS
+		last_ping = time.monotonic()
+		sent = 0
+		while time.monotonic() < deadline:
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit -- refresh the snapshot to read the flow server's writes
+			row = frappe.db.get_value("Flow Run", run, ["status", "output"], as_dict=True)
+			output = row.output or ""
+			if len(output) > sent:
+				yield _event("delta", {"text": output[sent:]})
+				sent = len(output)
+			if row.status in FINISHED:
+				if row.status == "Completed":
+					yield _event("message", {"text": output})
+				else:
+					yield _event("error", {"message": _("The agent could not answer. Try again.")})
+				yield _event("done", {})
+				return
+			if row.status == "Paused":
+				yield _event("error", {"message": _("The agent needs approval it cannot get here.")})
+				yield _event("done", {})
+				return
+			if time.monotonic() - last_ping > PING_SECONDS:
+				last_ping = time.monotonic()
+				yield ": ping\n\n"
+			time.sleep(POLL_SECONDS)
+		yield _event("pending", {"run": run})
+		yield _event("done", {})

@@ -65,26 +65,77 @@ def collect_session_usage(session: str, flow_run: str | None = None, *, client=N
 	return len(rows)
 
 
+MISSED_USAGE_CURSOR_KEY = "finbyzai:usage:collect_missed_usage_cursor"
+
+
+def _missed_usage_cursor() -> tuple:
+	raw = frappe.cache.get_value(MISSED_USAGE_CURSOR_KEY)
+	if not raw:
+		return None, None
+	modified, session = raw.split("\x1f", 1) if isinstance(raw, str) else raw
+	return modified, session
+
+
+def _set_missed_usage_cursor(modified, session) -> None:
+	frappe.cache.set_value(MISSED_USAGE_CURSOR_KEY, f"{modified}\x1f{session}")
+
+
 def collect_missed_usage(days: int = 2, limit: int = 50) -> int:
 	"""Hourly: collect usage for runs that ended without the Flow Run hook queueing it, for
 	example a Flow server that started on code without the hook. Safe to repeat: a row is
-	never written twice. Returns how many AI Calls were written."""
+	never written twice.
+
+	Ordered oldest-ended first with a keyset cursor (last (modified, session) attempted,
+	cached between calls): a backlog bigger than `limit` is paginated across repeated
+	scheduler runs instead of the same oldest `limit` sessions being retried forever while
+	newer ones starve. The cursor wraps back to the start once it reaches the end of the
+	`days` window. Returns how many AI Calls were written."""
+	from pypika.terms import PseudoColumn
+	from frappe.query_builder.functions import Max
+
 	since = add_days(nowdate(), -days)
 	run = frappe.qb.DocType("Flow Run")
-	sessions = (
+	cursor_modified, cursor_session = _missed_usage_cursor()
+
+	query = (
 		frappe.qb.from_(run)
-		.select(run.session)
+		.select(run.session, Max(run.modified).as_("last_modified"))
 		.where(run.status.isin(ENDED) & (run.modified >= since))
 		.groupby(run.session)
-		.limit(limit)
-		.run(pluck=True)
 	)
+	if cursor_modified and cursor_session:
+		having = PseudoColumn("last_modified")
+		query = query.having(
+			(having > cursor_modified) | ((having == cursor_modified) & (run.session > cursor_session))
+		)
+	rows = query.orderby("last_modified").orderby(run.session).limit(limit).run(as_dict=True)
+
+	if not rows:
+		# Reached the end of the window: start over from the beginning next time.
+		_set_missed_usage_cursor(None, "")
+		return 0
+
 	written = 0
-	for session in sessions:
+	last_row = rows[-1]
+	for row in rows:
+		session = row["session"]
+		savepoint = f"collect_missed_usage_{session}"
+		frappe.db.savepoint(savepoint)
 		try:
 			written += collect_session_usage(session)
+			frappe.db.commit()
 		except Exception:
+			# Keep this session's partial AI Call/budget writes out of the committed
+			# transaction, without losing progress already made for other sessions
+			# processed earlier (or later) in this same run.
+			frappe.db.rollback(save_point=savepoint)
 			frappe.log_error(title="Collect missed usage failed", reference_doctype="Flow Session", reference_name=session)
+
+	if len(rows) < limit:
+		# Nothing older left in the window: wrap around so the next run starts fresh.
+		_set_missed_usage_cursor(None, "")
+	else:
+		_set_missed_usage_cursor(last_row["last_modified"], last_row["session"])
 	return written
 
 

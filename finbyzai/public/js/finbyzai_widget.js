@@ -116,8 +116,31 @@
 			if (c.visitor_token) store.set(visitorKey, c.visitor_token);
 		});
 	}
+	// When the stream gives up early (STREAM_SECONDS elapsed, or the server was over its
+	// concurrent-stream cap), the run keeps going server-side. Poll get_conversation instead
+	// of holding a second connection open, and only ever update the one placeholder bubble
+	// already in the log (never call render()/add() here), so this can never create a
+	// duplicate message or start the run again.
+	var POLL_INTERVAL_MS = 2500;
+	var MAX_POLL_ATTEMPTS = 60; // ~2.5 minutes
+
+	function pollUntilDone(target, attemptsLeft) {
+		if (attemptsLeft === undefined) attemptsLeft = MAX_POLL_ATTEMPTS;
+		return call("GET", "get_conversation", { conversation: state.conversation }).then(json).then(function (c) {
+			state.handedOff = c.status === "Handed off";
+			if (c.running && attemptsLeft > 0) {
+				return new Promise(function (resolve) { setTimeout(resolve, POLL_INTERVAL_MS); })
+					.then(function () { return pollUntilDone(target, attemptsLeft - 1); });
+			}
+			var last = c.messages[c.messages.length - 1];
+			if (last && last.role === "agent") target.textContent = last.text;
+			else if (c.running) target.textContent = "Still working on it. Check back soon.";
+		}).catch(function () { /* leave the placeholder text as-is; the user can resend */ });
+	}
+
 	function readStream(response, target) {
 		var reader = response.body.getReader(), decoder = new TextDecoder(), buffer = "";
+		var waitForCompletion = null;
 		function pump() {
 			return reader.read().then(function (r) {
 				if (r.done) return;
@@ -133,12 +156,15 @@
 					if (name === "message") target.textContent = body.text;
 					if (name === "error") target.textContent = body.message;
 					if (name === "handoff") { state.handedOff = true; target.remove(); note("Sent to a person."); }
-					if (name === "pending") target.textContent += "…";
+					if (name === "pending" || name === "busy") {
+						target.textContent = (name === "busy") ? "…" : (target.textContent || "…");
+						waitForCompletion = pollUntilDone(target);
+					}
 				});
 				return pump();
 			});
 		}
-		return pump();
+		return pump().then(function () { return waitForCompletion; });
 	}
 	function send(text) {
 		if (state.busy || !text) return;

@@ -10,6 +10,23 @@ from finbyzai.hub import email_tool, flow_bridge
 EMAIL = "hub-email-test@example.com"
 
 
+def _mock_make(**kwargs):
+	"""Stand-in for frappe.core.doctype.communication.email.make: no real email account/SMTP needed."""
+	comm = frappe.get_doc(
+		{
+			"doctype": "Communication",
+			"communication_type": "Communication",
+			"communication_medium": "Email",
+			"reference_doctype": kwargs.get("doctype"),
+			"reference_name": kwargs.get("name"),
+			"subject": kwargs.get("subject"),
+			"content": kwargs.get("content"),
+			"sent_or_received": "Sent",
+		}
+	).insert(ignore_permissions=True)
+	return {"name": comm.name}
+
+
 class TestSendEmail(IntegrationTestCase):
 	def make_contact(self):
 		return frappe.get_doc(
@@ -18,11 +35,12 @@ class TestSendEmail(IntegrationTestCase):
 
 	def test_send_once_per_key(self):
 		contact = self.make_contact()
-		first = email_tool.deliver("Contact", contact.name, subject="Hello", body="<p>Hi</p>", send_key="k1")
-		self.assertEqual(first["status"], "sent")
-		self.assertEqual(first["recipients"], [EMAIL])
-		self.assertTrue(frappe.db.exists("Communication", first["communication"]))
-		again = email_tool.deliver("Contact", contact.name, subject="Hello", body="<p>Hi</p>", send_key="k1")
+		with patch("frappe.core.doctype.communication.email.make", side_effect=_mock_make):
+			first = email_tool.deliver("Contact", contact.name, subject="Hello", body="<p>Hi</p>", send_key="k1")
+			self.assertEqual(first["status"], "sent")
+			self.assertEqual(first["recipients"], [EMAIL])
+			self.assertTrue(frappe.db.exists("Communication", first["communication"]))
+			again = email_tool.deliver("Contact", contact.name, subject="Hello", body="<p>Hi</p>", send_key="k1")
 		self.assertEqual(again["status"], "already sent")
 		self.assertEqual(frappe.db.count("Communication", {"reference_name": contact.name, "subject": "Hello"}), 1)
 
@@ -43,6 +61,72 @@ class TestSendEmail(IntegrationTestCase):
 	def test_tool_asks_for_confirmation(self):
 		self.assertTrue(email_tool.send_email.requires_confirmation)
 		self.assertNotIn("ctx", email_tool.send_email.parameters.get("properties", {}))
+
+	def test_lead_do_not_contact_is_skipped(self):
+		lead = frappe.get_doc(
+			{"doctype": "Lead", "lead_name": "Hub Email Lead", "email_id": EMAIL, "unsubscribed": 1}
+		).insert(ignore_permissions=True)
+		try:
+			result = email_tool.deliver("Lead", lead.name, subject="Hello", body="Hi")
+			self.assertEqual(result["status"], "not sent")
+			self.assertEqual(result["skipped"], [EMAIL])
+		finally:
+			lead.delete(ignore_permissions=True)
+
+	def test_lead_disabled_is_skipped(self):
+		lead = frappe.get_doc(
+			{"doctype": "Lead", "lead_name": "Hub Email Lead 2", "email_id": EMAIL, "disabled": 1}
+		).insert(ignore_permissions=True)
+		try:
+			result = email_tool.deliver("Lead", lead.name, subject="Hello", body="Hi")
+			self.assertEqual(result["status"], "not sent")
+		finally:
+			lead.delete(ignore_permissions=True)
+
+	def test_contact_unsubscribed_is_skipped(self):
+		contact = frappe.get_doc(
+			{
+				"doctype": "Contact",
+				"first_name": "Hub Email Unsub",
+				"email_ids": [{"email_id": EMAIL, "is_primary": 1}],
+				"unsubscribed": 1,
+			}
+		).insert()
+		try:
+			result = email_tool.deliver("Contact", contact.name, subject="Hello", body="Hi")
+			self.assertEqual(result["status"], "not sent")
+		finally:
+			contact.delete(ignore_permissions=True)
+
+	def test_finbyzreach_suppression_is_skipped(self):
+		if "finbyzreach" not in frappe.get_installed_apps():
+			self.skipTest("finbyzreach not installed")
+		contact = self.make_contact()
+		frappe.get_doc(
+			{
+				"doctype": "Email Delivery Suppression",
+				"email": EMAIL,
+				"reason": "Hard bounce",
+				"recorded_on": frappe.utils.now_datetime(),
+			}
+		).insert(ignore_permissions=True)
+		try:
+			result = email_tool.deliver("Contact", contact.name, subject="Hello", body="Hi")
+			self.assertEqual(result["status"], "not sent")
+			self.assertEqual(result["skipped"], [EMAIL])
+		finally:
+			frappe.db.delete("Email Delivery Suppression", {"email": EMAIL})
+
+	def test_failed_send_rolls_back_log_and_allows_retry(self):
+		contact = self.make_contact()
+		with patch("frappe.core.doctype.communication.email.make", side_effect=RuntimeError("smtp down")):
+			with self.assertRaises(RuntimeError):
+				email_tool.deliver("Contact", contact.name, subject="Hello", body="<p>Hi</p>", send_key="retry-k")
+		# the log row must not be left behind "used" after a failed send
+		self.assertFalse(frappe.db.exists("AI Email Send", {"send_key": "retry-k"}))
+		with patch("frappe.core.doctype.communication.email.make", side_effect=_mock_make):
+			result = email_tool.deliver("Contact", contact.name, subject="Hello", body="<p>Hi</p>", send_key="retry-k")
+		self.assertEqual(result["status"], "sent")
 
 
 class TestAgentShim(IntegrationTestCase):
@@ -212,8 +296,11 @@ class TestModelCredentials(IntegrationTestCase):
 			patch.object(frappe.db, "get_value", return_value=1),
 			patch.object(flow_bridge, "litellm_kwargs", return_value={"model": "m", "api_key": None}),
 			patch.object(frappe, "get_doc", return_value=provider),
+			patch.object(frappe, "log_error") as log_error,
 		):
 			self.assertEqual(llm_module.model_credentials("m", "OpenRouter"), ("old-key", None))
+		# AI-L6: the fallback to the legacy LLM Provider key must be logged, not silent.
+		log_error.assert_called_once()
 
 	def test_flow_key_wins_when_it_is_set(self):
 		from finbyzai.ai.doctype.llm import llm as llm_module
