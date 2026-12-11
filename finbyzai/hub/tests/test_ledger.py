@@ -203,6 +203,14 @@ class TestMissedUsage(IntegrationTestCase):
 		frappe.get_doc(
 			{"doctype": "Flow Run", "session": session.name, "status": "Completed", "input": "x"}
 		).insert(ignore_permissions=True)
-		with patch.object(usage, "collect_session_usage", return_value=2) as collect:
-			self.assertEqual(usage.collect_missed_usage(), 2)
-		collect.assert_called_once_with(session.name)
+		# The sweeper commits after each session; keep this test's rows out of the site database.
+		# Other ended sessions on the site count 0, so only this one is measured.
+		usage._set_missed_usage_cursor(None, "")
+		with (
+			patch.object(frappe.db, "commit"),
+			patch.object(
+				usage, "collect_session_usage", side_effect=lambda name: 2 if name == session.name else 0
+			) as collect,
+		):
+			self.assertEqual(usage.collect_missed_usage(limit=10000), 2)
+		self.assertEqual([c.args for c in collect.call_args_list].count((session.name,)), 1)
