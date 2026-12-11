@@ -73,8 +73,9 @@ def import_from_zip(file_url: str, overwrite: bool = False) -> dict:
 def import_folder(root: Path, overwrite: bool = False) -> dict:
 	"""{"imported": [...], "updated": [...], "skipped": [...], "warnings": [...]}
 
-	Existing non-system skills are only ever updated when `overwrite=True` is passed
-	explicitly. Otherwise they are reported as skipped, so a batch import never silently
+	An existing non-system skill is updated when the caller owns it (re-importing a repo
+	refreshes the skills it created), or when `overwrite=True` is passed. Otherwise it is
+	reported as skipped, so a batch import never silently
 	overwrites someone else's skill, and never fails mid-batch with a PermissionError on a
 	skill the caller cannot write.
 	"""
@@ -92,7 +93,8 @@ def import_folder(root: Path, overwrite: bool = False) -> dict:
 		if existing and frappe.db.get_value("Flow Skill", name, "is_system_generated"):
 			report["skipped"].append(_("{0}: an app ships a skill with this name.").format(name))
 			continue
-		if existing and not overwrite:
+		own_skill = existing and frappe.db.get_value("Flow Skill", name, "owner") == frappe.session.user
+		if existing and not overwrite and not own_skill:
 			report["skipped"].append(_("{0}: a skill with this name already exists (not overwritten).").format(name))
 			continue
 		if existing and not frappe.has_permission("Flow Skill", "write", doc=name):

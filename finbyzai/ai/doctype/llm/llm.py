@@ -21,6 +21,19 @@ def _clean_api_key(value):
 	return value
 
 
+LEGACY_FALLBACK_WARN_SECONDS = 24 * 60 * 60
+
+
+def _warn_legacy_fallback(llm_name, message):
+	"""Log the fallback once per model per day. model_credentials runs on every LLM call, so
+	logging each time would fill the Error Log with identical rows."""
+	key = f"finbyzai:llm_legacy_fallback_warned:{llm_name}"
+	if frappe.cache.get_value(key):
+		return
+	frappe.cache.set_value(key, 1, expires_in_sec=LEGACY_FALLBACK_WARN_SECONDS)
+	frappe.log_error(title="LLM falling back to legacy LLM Provider key", message=message)
+
+
 def model_credentials(llm_name, llm_provider):
 	"""(api_key, api_base) for LLM `llm_name`. Since TASK41805 Flow holds them: the
 	enabled Flow Model of the same name. Models Flow does not have, such as image
@@ -34,15 +47,15 @@ def model_credentials(llm_name, llm_provider):
 		if api_key:
 			return api_key, kwargs.get("api_base")
 		# Flow has the model but no key yet: the old LLM Provider key keeps the agent working
-		frappe.log_error(
-			title="LLM falling back to legacy LLM Provider key",
-			message=f"Flow Model {llm_name} is enabled but has no API key; using legacy LLM Provider {llm_provider} instead.",
+		_warn_legacy_fallback(
+			llm_name,
+			f"Flow Model {llm_name} is enabled but has no API key; using legacy LLM Provider {llm_provider} instead.",
 		)
 	elif flow_model_exists:
 		# Flow Model exists for this name but is disabled: using the legacy key could be stale/unexpected.
-		frappe.log_error(
-			title="LLM falling back to legacy LLM Provider key",
-			message=f"Flow Model {llm_name} exists but is disabled; using legacy LLM Provider {llm_provider} instead.",
+		_warn_legacy_fallback(
+			llm_name,
+			f"Flow Model {llm_name} exists but is disabled; using legacy LLM Provider {llm_provider} instead.",
 		)
 	provider = frappe.get_doc("LLM Provider", llm_provider)
 	return _clean_api_key(provider.get_password("api_key", raise_exception=False)), provider.api_base or None

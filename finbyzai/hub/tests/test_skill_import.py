@@ -29,6 +29,8 @@ class TestSkillImport(IntegrationTestCase):
 			"instructions": "original instructions",
 			"enabled": 1,
 		}).insert(ignore_permissions=True)
+		# Someone else's skill: a plain re-import must not overwrite it.
+		frappe.db.set_value("Flow Skill", SKILL_NAME, "owner", "Guest", update_modified=False)
 
 	def tearDown(self):
 		frappe.db.delete("Flow Skill", {"title": SKILL_NAME})
@@ -48,6 +50,15 @@ class TestSkillImport(IntegrationTestCase):
 			folder = Path(tmp)
 			_write_skill_md(folder, SKILL_NAME, "new description", "new instructions")
 			report = skill_import.import_folder(folder, overwrite=True)
+		self.assertEqual(report["updated"], [SKILL_NAME])
+		self.assertEqual(frappe.db.get_value("Flow Skill", SKILL_NAME, "instructions"), "new instructions")
+
+	def test_own_skill_is_updated_on_reimport_without_overwrite(self):
+		frappe.db.set_value("Flow Skill", SKILL_NAME, "owner", frappe.session.user, update_modified=False)
+		with tempfile.TemporaryDirectory() as tmp:
+			folder = Path(tmp)
+			_write_skill_md(folder, SKILL_NAME, "new description", "new instructions")
+			report = skill_import.import_folder(folder)
 		self.assertEqual(report["updated"], [SKILL_NAME])
 		self.assertEqual(frappe.db.get_value("Flow Skill", SKILL_NAME, "instructions"), "new instructions")
 

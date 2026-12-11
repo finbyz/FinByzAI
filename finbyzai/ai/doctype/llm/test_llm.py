@@ -26,7 +26,10 @@ class TestLLM(FrappeTestCase):
 				"model_id": "openai/hubtest-disabled-model",
 				"enabled": 0,
 			}).insert(ignore_permissions=True)
+		frappe.cache.delete_value("finbyzai:llm_legacy_fallback_warned:hubtest-disabled-model")
 		with patch("frappe.log_error") as log_error:
 			api_key, _api_base = model_credentials("hubtest-disabled-model", "hubtest-legacy-provider")
+			# A second call in the same day does not log again.
+			model_credentials("hubtest-disabled-model", "hubtest-legacy-provider")
 		self.assertEqual(api_key, "legacy-key")
-		self.assertTrue(log_error.called)
+		self.assertEqual(log_error.call_count, 1)
