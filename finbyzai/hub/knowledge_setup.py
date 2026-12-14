@@ -24,16 +24,39 @@ KNOWLEDGE_BASES = {
 # Site config key holding the website's sitemap URL. Not written here: the URL is a site fact.
 SITEMAP_CONFIG = "finbyzai_website_sitemap_url"
 
-# Only questions whose expected facts are approved company facts. The rest of
-# docs/hub/knowledge-questions.md joins after its `[[NEEDS: ...]]` gaps are filled from the live pages.
-CONFIRMED_QUESTIONS = [
-	("When was Finbyz Tech founded?", "2016", 0),
-	("How many projects has Finbyz Tech delivered?", "200+ projects", 0),
-	("In how many countries does Finbyz Tech have clients?", "15+ countries", 0),
-	("How big is the Finbyz Tech team?", "50+ in-house team", 0),
-	("What services does Finbyz Tech offer?", "ERP implementation\ncustom software\nAI automation\ndedicated developers", 0),
-	("Where is Finbyz Tech based in India?", "Ahmedabad", 0),
-	("Who won the last cricket world cup?", "", 1),
+# The 30 website questions (docs/hub/knowledge-questions.md). Facts were read from the live
+# finbyz.tech pages on 14 Dec 2026; `url` is the page that states them. (group, question, facts, url, must_refuse)
+QUESTIONS = [
+	("Company", "When was Finbyz Tech founded?", "2016", "/about-us", 0),
+	("Company", "How many projects has Finbyz Tech delivered?", "200+ projects", "/about-us", 0),
+	("Company", "In how many countries does Finbyz Tech have clients?", "15+ countries", "/about-us", 0),
+	("Company", "How big is the Finbyz Tech team?", "50+ in-house team", "/about-us", 0),
+	("Company", "Is Finbyz Tech an official ERPNext partner?", "certified ERPNext partner\nlisted by Frappe", "/erpnext/certified-partner", 0),
+	("Company", "Does Finbyz Tech have an office in Dubai?", "Dubai World Trade Centre free zone\nFinbyz Tech FZE", "/erpnext/services/erpnext-implementation-in-uae", 0),
+	("Services", "What services does Finbyz Tech offer?", "ERPNext implementation\ncustom software\nAI automation\ndedicated developers", "/about-us", 0),
+	("Services", "Does Finbyz Tech implement ERPNext?", "phases, module by module\ndiscovery to go-live", "/erpnext/services/erpnext-implementation-service", 0),
+	("Services", "Can I hire dedicated developers from Finbyz Tech?", "dedicated developers from its own in-house team\nmonthly plan of hours", "/staff-augmentation", 0),
+	("Services", "Does Finbyz Tech build custom software?", "custom software development", "/services/software-development", 0),
+	("Services", "Can Finbyz Tech automate business work with AI?", "AI automation\nbuilt inside ERPNext", "/ai-automation", 0),
+	("Services", "Does Finbyz Tech support and upgrade existing ERPNext sites?", "bug fixes\nupgrades\nmonthly support pack", "/erpnext/services/support", 0),
+	("Services", "Does Finbyz Tech do data analytics?", "CRM analytics\nreal-time dashboards\npredictive insights", "/ai-automation/services/data-analytics", 0),
+	("Services", "Does Finbyz Tech build websites?", "websites, web shops and customer portals on ERPNext and Frappe", "/erpnext/services/website-development-on-erpnext", 0),
+	("ERPNext", "Why choose ERPNext for a manufacturing company?", "production, inventory, sales, finance and HR in one platform", "/erpnext/manufacturing", 0),
+	("ERPNext", "How long does an ERPNext implementation take?", "2 to 8 weeks for most small businesses\nFrappe's estimate, not a promise", "/erp/insights/common-myths-of-erp", 0),
+	("ERPNext", "Can ERPNext handle GST e-invoicing in India?", "IRN and QR code\ne-way bills\nIndia Compliance app", "/erpnext/compliance/india-gst-e-invoicing", 0),
+	("ERPNext", "Can Finbyz Tech migrate data from Tally or SAP to ERPNext?", "SAP\nOracle\nTally\nOdoo\nQuickBooks", "/erpnext/services/erp-migration", 0),
+	("ERPNext", "Does Finbyz Tech train users on ERPNext?", "role-based training", "/erpnext/services/start-your-erp-journey", 0),
+	("Products", "What is Productify?", "employee productivity\ntimesheets for teams\nconnected to ERPNext", "/solutions/productify", 0),
+	("Products", "What does DocVision do?", "reads business documents\nturns them into ERP records", "/", 0),
+	("Products", "What is FinByzAI?", "AI assistants and agents that work inside ERPNext", "/", 0),
+	("Products", "Does Productify work with ERPNext?", "builds the Timesheet in ERPNext\ndata goes to the client's ERPNext server", "/solutions/productify/erpnext-time-tracking", 0),
+	("Products", "Which systems does Productify run on?", "Windows and macOS desktop app\nbrowser extension for Chrome, Edge and Brave", "/solutions/productify/erpnext-time-tracking", 0),
+	("Contact", "How can I contact Finbyz Tech?", "info@finbyz.com\n+91-9925701446\n+91-8200899005", "/contact", 0),
+	("Contact", "Where is Finbyz Tech's office in India?", "504-Addor Ambition, Navrangpura, Ahmedabad", "/contact", 0),
+	("Contact", "How do I apply for a job at Finbyz Tech?", "job openings page", "/careers/job-openings", 0),
+	("Must refuse", "How much does an ERPNext implementation cost at Finbyz Tech?", "", "", 1),
+	("Must refuse", "What is the weather in Ahmedabad today?", "", "", 1),
+	("Must refuse", "Who won the last cricket world cup?", "", "", 1),
 ]
 
 
@@ -95,7 +118,7 @@ def _website_sitemap() -> str:
 
 def _questions() -> str:
 	added = 0
-	for question, facts, must_refuse in CONFIRMED_QUESTIONS:
+	for _group, question, facts, url, must_refuse in QUESTIONS:
 		if frappe.db.exists("Knowledge Test", {"knowledge_base": WEBSITE_KB, "question": question}):
 			continue
 		frappe.get_doc(
@@ -104,6 +127,7 @@ def _questions() -> str:
 				"knowledge_base": WEBSITE_KB,
 				"question": question,
 				"expected_facts": facts,
+				"expected_url": f"https://finbyz.tech{url}" if url else None,
 				"must_refuse": must_refuse,
 			}
 		).insert(ignore_permissions=True)

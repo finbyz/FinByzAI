@@ -46,12 +46,24 @@ class TestKnowledgeSetup(IntegrationTestCase):
 		with patch.object(frappe, "conf", conf), patch.object(frappe.db, "exists", return_value=True):
 			self.assertEqual(knowledge_setup._website_sitemap(), "kept")
 
-	def test_only_questions_with_approved_facts_are_loaded(self):
-		self.assertEqual(len(knowledge_setup.CONFIRMED_QUESTIONS), 7)
-		for _question, facts, must_refuse in knowledge_setup.CONFIRMED_QUESTIONS:
-			self.assertNotIn("NEEDS", facts)
-			self.assertTrue(facts or must_refuse)
+	def test_the_30_questions_have_facts_and_pages_or_refuse(self):
+		self.assertEqual(len(knowledge_setup.QUESTIONS), 30)
+		for _group, question, facts, url, must_refuse in knowledge_setup.QUESTIONS:
+			self.assertNotIn("NEEDS", facts + question)
+			if must_refuse:
+				self.assertEqual((facts, url), ("", ""))
+			else:
+				self.assertTrue(facts and url.startswith("/"), question)
+		self.assertEqual(sum(q[4] for q in knowledge_setup.QUESTIONS), 3)
+
+	def test_questions_load_once_with_their_page(self):
 		inserted = []
 		with patch.object(frappe.db, "exists", return_value=False), patch.object(frappe, "get_doc", side_effect=lambda d: inserted.append(d) or MagicMock()):
-			self.assertEqual(knowledge_setup._questions(), "done: 7 added")
+			self.assertEqual(knowledge_setup._questions(), "done: 30 added")
 		self.assertEqual({d["knowledge_base"] for d in inserted}, {knowledge_setup.WEBSITE_KB})
+		first = inserted[0]
+		self.assertEqual((first["expected_url"], first["must_refuse"]), ("https://finbyz.tech/about-us", 0))
+		self.assertIsNone(inserted[-1]["expected_url"])
+		with patch.object(frappe.db, "exists", return_value=True), patch.object(frappe, "get_doc") as get_doc:
+			self.assertEqual(knowledge_setup._questions(), "done: 0 added")
+		get_doc.assert_not_called()
