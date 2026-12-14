@@ -75,7 +75,7 @@ export function AutomationBuilderPage() {
   const options = useLoad(() => hub<Options>('automation_options'), 'options')
   return (
     <Page title={isNew ? 'New automation' : loaded.data?.title || automationId} actions={<StudioLink to="/automations" className={secondaryButton}>All automations</StudioLink>}>
-      <State loaded={loaded}>{loaded.data && options.data && <Builder initial={loaded.data} options={options.data} id={isNew ? undefined : automationId} />}</State>
+      <State loaded={loaded}>{loaded.data && !loaded.loading && options.data && <Builder key={automationId} initial={loaded.data} options={options.data} id={isNew ? undefined : automationId} />}</State>
     </Page>
   )
 }
@@ -87,6 +87,9 @@ function Builder({ initial, options, id }: { initial: Form; options: Options; id
   const [saving, setSaving] = useState(false)
   const [fields, setFields] = useState<FieldCatalogItem[]>([])
   const navigate = useNavigate()
+  // The page keys the builder by address and mounts it only once the record has loaded: after
+  // the first save a new automation opens at its own address with its saved state, so a second
+  // save updates it instead of creating another.
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setError('')  // it was about the form as it stood
     setForm((current) => ({ ...current, [key]: value }))
