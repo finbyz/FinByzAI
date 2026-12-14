@@ -24,6 +24,8 @@ KNOWLEDGE_BASES = {
 # Site config key holding the website's sitemap URL. Not written here: the URL is a site fact.
 SITEMAP_CONFIG = "finbyzai_website_sitemap_url"
 EMBEDDING_MODEL_CONFIG = "finbyzai_embedding_model"
+# the model all current knowledge bases use, so Flow and Pinecone answers can be compared like for like
+PREFERRED_EMBEDDING_MODEL = "openrouter/google/gemini-embedding-001"
 
 # The 30 website questions (docs/hub/knowledge-questions.md). Facts were read from the live
 # finbyz.tech pages on 14 Dec 2026; `url` is the page that states them. (group, question, facts, url, must_refuse)
@@ -82,11 +84,14 @@ def setup() -> dict[str, str]:
 
 def embedding_model() -> str | None:
 	"""The model already set in Flow Knowledge Settings, else the one named in site config
-	(`finbyzai_embedding_model`), else the only enabled embedding model with credentials."""
+	(`finbyzai_embedding_model`), else openrouter/google/gemini-embedding-001 when it is an enabled
+	embedding Flow Model, else the only enabled embedding model with credentials."""
 	if current := frappe.db.get_single_value("Flow Knowledge Settings", "embedding_model"):
 		return current
 	if chosen := frappe.conf.get(EMBEDDING_MODEL_CONFIG):
 		return chosen
+	if frappe.db.get_value("Flow Model", PREFERRED_EMBEDDING_MODEL, ["enabled", "embedding"]) == (1, 1):
+		return PREFERRED_EMBEDDING_MODEL
 	ready = []
 	for name in frappe.get_all("Flow Model", filters={"enabled": 1, "embedding": 1}, pluck="name", order_by="name"):
 		config = flow_bridge.get_model(name)

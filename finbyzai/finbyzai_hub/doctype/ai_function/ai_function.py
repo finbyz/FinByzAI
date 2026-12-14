@@ -5,7 +5,7 @@ from frappe import _
 from frappe.model.document import Document
 
 # what a site may change on a function an app ships
-SITE_FIELDS = {"model", "fallback_model", "image_llm", "enabled", "modified", "modified_by"}
+SITE_FIELDS = {"model", "fallback_model", "enabled", "modified", "modified_by"}
 
 
 class AIFunction(Document):
@@ -22,13 +22,8 @@ class AIFunction(Document):
 				frappe.throw(_("Output JSON Schema must be a JSON object."))
 
 	def _validate_models(self):
-		if self.image_llm:
-			if self.kind != "Image":
-				self.image_llm = None
-			elif not frappe.db.get_value("LLM", self.image_llm, "supports_image_generation"):
-				frappe.throw(_("{0} does not generate images.").format(self.image_llm))
-		if self.enabled and not (self.model or self.image_llm):
-			frappe.throw(_("Set a Model, or an Image Model for an Image function."), frappe.MandatoryError)
+		if self.enabled and not self.model:
+			frappe.throw(_("Set a Model."), frappe.MandatoryError)
 
 	def _validate_prepare_inputs(self):
 		if self.flags.from_app_sync:

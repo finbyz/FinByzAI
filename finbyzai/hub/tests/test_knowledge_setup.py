@@ -35,6 +35,7 @@ class TestKnowledgeSetup(IntegrationTestCase):
 		with (
 			patch.object(frappe.db, "get_single_value", return_value=None),
 			patch.object(frappe, "conf", frappe._dict()),
+			patch.object(frappe.db, "get_value", return_value=None),
 			patch.object(frappe, "get_all", return_value=["bare", "keyed"]),
 			patch.object(knowledge_setup.flow_bridge, "get_model", side_effect=lambda n: {"api_key": "k" if n == "keyed" else None, "base_url": None}),
 		):
@@ -45,6 +46,7 @@ class TestKnowledgeSetup(IntegrationTestCase):
 		with (
 			patch.object(frappe.db, "get_single_value", return_value=None),
 			patch.object(frappe, "conf", frappe._dict()),
+			patch.object(frappe.db, "get_value", return_value=None),
 			patch.object(frappe, "get_all", return_value=["a", "b"]),
 			patch.object(knowledge_setup.flow_bridge, "get_model", return_value=keyed),
 		):
@@ -54,6 +56,21 @@ class TestKnowledgeSetup(IntegrationTestCase):
 			patch.object(frappe, "conf", frappe._dict({knowledge_setup.EMBEDDING_MODEL_CONFIG: "b"})),
 		):
 			self.assertEqual(knowledge_setup.embedding_model(), "b")
+
+	def test_the_gemini_embedding_model_wins_over_other_ready_models(self):
+		with (
+			patch.object(frappe.db, "get_single_value", return_value=None),
+			patch.object(frappe, "conf", frappe._dict()),
+			patch.object(frappe.db, "get_value", return_value=(1, 1)),
+		):
+			self.assertEqual(knowledge_setup.embedding_model(), knowledge_setup.PREFERRED_EMBEDDING_MODEL)
+		with (
+			patch.object(frappe.db, "get_single_value", return_value=None),
+			patch.object(frappe, "conf", frappe._dict()),
+			patch.object(frappe.db, "get_value", return_value=(1, 0)),  # enabled, but a chat model
+			patch.object(frappe, "get_all", return_value=[]),
+		):
+			self.assertIsNone(knowledge_setup.embedding_model())
 
 	def test_sitemap_needs_a_configured_url_and_is_not_added_twice(self):
 		with patch.object(frappe, "conf", frappe._dict()):

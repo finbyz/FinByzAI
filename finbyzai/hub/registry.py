@@ -105,12 +105,10 @@ def sync_function(app: str, definition: dict) -> str:
 	doc.is_system_generated = 1
 	# the site's model choices stay, unless the model is gone
 	if definition.get("kind") == "Image":
-		if not doc.image_llm or not frappe.db.exists("LLM", doc.image_llm):
-			doc.image_llm = _first_image_llm(definition.get("image_models") or [])
-		if doc.model and not frappe.db.exists("Flow Model", doc.model):
-			doc.model = None
-		# never a chat model for an image function
-		if not doc.model and not doc.image_llm:
+		# an image model is a Flow Model too; never fall back to a chat model for an image function
+		if not doc.model or not frappe.db.get_value("Flow Model", doc.model, "enabled"):
+			doc.model = _first_enabled_model(definition.get("image_models") or [])
+		if not doc.model:
 			doc.enabled = 0
 	elif not doc.model or not frappe.db.exists("Flow Model", doc.model):
 		doc.model = _first_model(definition.get("models") or [])
@@ -119,16 +117,15 @@ def sync_function(app: str, definition: dict) -> str:
 	return name
 
 
-def _first_image_llm(candidates: list[str]) -> str | None:
-	for llm in candidates:
-		if frappe.db.get_value("LLM", {"name": llm, "enabled": 1, "supports_image_generation": 1}):
-			return llm
+def _first_enabled_model(candidates: list[str]) -> str | None:
+	for model in candidates:
+		if frappe.db.get_value("Flow Model", model, "enabled"):
+			return model
 	return None
 
 
 def _first_model(candidates: list[str]) -> str | None:
 	"""The first candidate that is an enabled Flow Model, else any enabled chat model."""
-	for model in candidates:
-		if frappe.db.get_value("Flow Model", model, "enabled"):
-			return model
+	if model := _first_enabled_model(candidates):
+		return model
 	return frappe.db.get_value("Flow Model", {"enabled": 1, "embedding": 0}, "name", order_by="creation asc")

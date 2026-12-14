@@ -14,7 +14,6 @@
   "column_break_1",
   "model",
   "fallback_model",
-  "image_llm",
   "is_system_generated",
   "description",
   "section_output",
@@ -76,22 +75,14 @@
    "fieldtype": "Link",
    "label": "Model",
    "options": "Flow Model",
-   "mandatory_depends_on": "eval:doc.kind!='Image' || !doc.image_llm",
-   "description": "A Flow Model. Image functions may use Image Model instead."
+   "mandatory_depends_on": "eval:doc.enabled",
+   "description": "A Flow Model. Image functions use a Flow Model that generates images."
   },
   {
    "fieldname": "fallback_model",
    "fieldtype": "Link",
    "label": "Fallback Model",
    "options": "Flow Model"
-  },
-  {
-   "fieldname": "image_llm",
-   "fieldtype": "Link",
-   "label": "Image Model",
-   "options": "LLM",
-   "depends_on": "eval:doc.kind=='Image'",
-   "description": "An image-generation LLM. Flow Models are chat models, so image models stay LLM records."
   },
   {
    "fieldname": "is_system_generated",

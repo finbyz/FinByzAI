@@ -197,8 +197,6 @@ class FunctionCall:
 		"""Call with the model, then once with the fallback model when the first fails.
 		Every attempt writes an AI Call."""
 		models = [model for model in (self.fn.model, self.fn.fallback_model) if model]
-		if self.fn.kind == "Image" and self.fn.get("image_llm"):
-			models = [IMAGE_LLM_PREFIX + self.fn.image_llm] + models
 		if not models:
 			frappe.throw(_("AI Function {0} has no model configured.").format(self.fn.name), FunctionError)
 		error = None
@@ -212,7 +210,7 @@ class FunctionCall:
 	def _attempt(self, model: str, call) -> Any:
 		import litellm
 
-		kwargs = _model_kwargs(model)
+		kwargs = flow_bridge.litellm_kwargs(model)
 		delays = REQUEST_RATE_LIMIT_DELAYS if _in_web_request() else RATE_LIMIT_DELAYS
 		for attempt in range(len(delays) + 1):
 			started = time.monotonic()
@@ -253,23 +251,6 @@ class FunctionCall:
 
 
 # --- helpers --------------------------------------------------------------------
-
-# an Image function's image model is an LLM record, not a Flow Model
-IMAGE_LLM_PREFIX = "llm:"
-
-
-def _model_kwargs(model: str) -> dict[str, Any]:
-	if not model.startswith(IMAGE_LLM_PREFIX):
-		return flow_bridge.litellm_kwargs(model)
-	from finbyzai.ai.doctype.llm.llm import model_credentials
-
-	llm = model[len(IMAGE_LLM_PREFIX) :]
-	row = frappe.db.get_value("LLM", llm, ["enabled", "provider"], as_dict=True)
-	if not row or not row.enabled:
-		frappe.throw(_("Image model {0} is missing or disabled.").format(llm))
-	api_key, api_base = model_credentials(llm, row.provider)
-	return {k: v for k, v in {"model": llm, "api_key": api_key, "api_base": api_base}.items() if v}
-
 
 def render(template: str, inputs: dict[str, Any]) -> str:
 	"""Jinja without database access, as Flow renders trigger prompts."""
