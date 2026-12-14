@@ -287,12 +287,12 @@ class TestAgentConversion(IntegrationTestCase):
 			get=lambda key: None, messages=[],
 		)
 		with patch.object(frappe.db, "exists", return_value=False):
-			with self.assertRaisesRegex(frappe.ValidationError, "has no Flow knowledge base yet"):
+			with self.assertRaisesRegex(frappe.ValidationError, "has no filled Flow knowledge base yet"):
 				agent_conversion._check_one_shot(doc)
 		with patch.object(frappe.db, "exists", return_value=True):
 			agent_conversion._check_one_shot(doc)
 		doc.knowledge_base = "not_mapped"
-		with self.assertRaisesRegex(frappe.ValidationError, "has no Flow knowledge base yet"):
+		with self.assertRaisesRegex(frappe.ValidationError, "has no filled Flow knowledge base yet"):
 			agent_conversion._check_one_shot(doc)
 
 	def test_format_instructions_need_a_schema(self):

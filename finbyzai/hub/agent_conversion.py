@@ -153,7 +153,10 @@ def _reads_page_only(doc) -> bool:
 
 def _flow_knowledge_base(old: str | None) -> str | None:
 	title = KNOWLEDGE_BASE_MAP.get(old or "")
-	return title if title and frappe.db.exists("Flow Knowledge Base", title) else None
+	# an empty base would ground the function on nothing, so it counts only once it has sources
+	if title and frappe.db.exists("Flow Knowledge Source", {"knowledge_base": title}):
+		return title
+	return None
 
 
 def _ground_on_flow_knowledge(function: str, old: str) -> None:
@@ -252,7 +255,7 @@ def _check_one_shot(doc) -> None:
 	if _tools(doc) and not _reads_page_only(doc):
 		reasons.append(_("it has tools"))
 	if doc.knowledge_base and not _flow_knowledge_base(doc.knowledge_base):
-		reasons.append(_("its knowledge base {0} has no Flow knowledge base yet").format(doc.knowledge_base))
+		reasons.append(_("its knowledge base {0} has no filled Flow knowledge base yet").format(doc.knowledge_base))
 	if doc.get("enable_memory"):
 		reasons.append(_("it keeps memory"))
 	if doc.agent_type == "Image Generation Agent":
