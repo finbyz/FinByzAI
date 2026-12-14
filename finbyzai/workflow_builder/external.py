@@ -20,6 +20,8 @@ import urllib3
 from frappe import _
 from frappe.utils import add_to_date, cint, flt, get_datetime, getdate, now_datetime, validate_email_address
 
+from finbyzai.hub.channels import consent, outbox
+
 from .configuration import external_actions_enabled
 from .emailing import resolve_email_content
 from .errors import AutomationError, AutomationTransientError
@@ -29,6 +31,45 @@ from .tracking import decorate_workflow_email_links, ensure_workflow_open_tracki
 
 MAX_WEBHOOK_RESPONSE_BYTES = 1024 * 1024
 SendClaim = Callable[[dict[str, Any]], str]
+
+
+def _outbox_key(effect_key: str | None, channel: str, recipient: str) -> str:
+	"""One Channel Outbox row per workflow step and recipient, so a retried step finds its
+	row again. Without an effect key (a test send) every call is its own send."""
+	if not effect_key:
+		return frappe.generate_hash(length=32)
+	return hashlib.sha256(f"workflow:{effect_key}:{channel}:{recipient}".encode()).hexdigest()
+
+
+def _outbox_status(exc: Exception) -> str:
+	if isinstance(exc, AutomationUnknownCommitError):
+		return "Ambiguous"
+	if isinstance(exc, AutomationTransientError):
+		return "Retry"
+	return "Failed"
+
+
+def _outbox_send(run, *, channel: str, recipient: str, effect_key: str | None, record, transmit, test_send: bool):
+	"""Send through the hub outbox. A test send goes to the tester, so the record's consent
+	rows and the workflow's Suppression Rules do not apply to it."""
+	try:
+		return outbox.deliver(
+			_outbox_key(effect_key, channel, recipient),
+			transmit,
+			channel=channel,
+			contacts=[] if test_send else [(run.record_doctype, run.record_name)],
+			purpose="workflow",
+			recipient=recipient,
+			reference=(run.record_doctype, run.record_name),
+			source=("Automation Run", run.name) if getattr(run, "name", None) else None,
+			workflow=None if test_send else getattr(run, "workflow", None),
+			record=record,
+			classify=_outbox_status,
+		)
+	except outbox.OutboxRefused as refused:
+		if refused.status == "Ambiguous":
+			raise AutomationUnknownCommitError(refused.reason) from None
+		raise
 
 
 class AutomationUnknownCommitError(AutomationError):
@@ -105,30 +146,25 @@ def _resolve_tree(value: Any, *, record, outputs: dict[str, Any]) -> Any:
 
 
 def _require_consent(run, *, channel: str, purpose: str, recipient: str | None, required: bool) -> None:
+	"""Stop the step when the hub's one consent check says no (STOP, an opt-out or, when
+	`required`, no current grant). Email and SMS are checked again, with the workflow's
+	Suppression Rules, by the outbox right before the send."""
 	if not frappe.db.table_exists("Automation Consent Record"):
 		if required:
 			raise AutomationError(_("Consent storage is unavailable."))
 		return
-	rows = frappe.get_list(
-		"Automation Consent Record",
-		filters={
-			"record_doctype": run.record_doctype,
-			"record_name": run.record_name,
-			"channel": channel,
-			"purpose": purpose,
-			"recipient": recipient or "",
-			"effective_at": ["<=", now_datetime()],
-		},
-		fields=["status", "expires_at"],
-		order_by="effective_at desc, creation desc",
-		ignore_permissions=True,
-		limit=1,
+	decision = consent.can_send(
+		[(run.record_doctype, run.record_name)],
+		channel,
+		purpose,
+		recipient=recipient or None,
+		require_grant=required,
 	)
-	row = rows[0] if rows else None
-	if row and row.status in {"DENIED", "REVOKED"}:
-		raise AutomationError(_("The recipient is suppressed for this channel and purpose."))
-	if required and (not row or row.status != "GRANTED" or (row.expires_at and row.expires_at <= now_datetime())):
+	if decision.allowed:
+		return
+	if decision.code == "no_grant":
 		raise AutomationError(_("No current consent grant exists for this external action."))
+	raise AutomationError(_("The recipient is suppressed for this channel and purpose."))
 
 
 def _native_email_recipient_exclusion(run, recipient: str) -> str | None:
@@ -305,7 +341,7 @@ def _email_link_language(content: dict, record) -> str:
 	return record.get("language") or "de"
 
 
-def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, test_recipient: str | None = None, claim_send: SendClaim | None = None) -> dict:
+def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, test_recipient: str | None = None, claim_send: SendClaim | None = None, effect_key: str | None = None) -> dict:
 	"""Queue one workflow email. With test_recipient (WF-08) the message goes to that address only,
 	the subject starts with [TEST], and no Communication is written to the record's timeline.
 	The recipient checks still run, so a suppressed test address is not mailed."""
@@ -426,80 +462,101 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 				"suppressed": True,
 				"suppression_reason": reason,
 			}
-	# Keep Communication and Email Queue atomic. Without the Communication link,
-	# a successfully delivered workflow email disappears from the record activity
-	# timeline; without the savepoint, a queueing failure could leave a false
-	# timeline entry behind.
-	if claim_send:
-		claim_send({
-			"recipient": recipient, "sender": sender, "reply_to": reply_to,
-			"subject": subject, "message": message, "raw_html": bool(content["raw_html"]),
-			"subscription_topic": subscription_topic,
-		})
-	savepoint = "automation_workflow_email"
-	frappe.db.savepoint(savepoint)
-	try:
-		if test_recipient:
-			communication_name, delivery_message = None, message
+	def transmit():
+		# Keep Communication and Email Queue atomic. Without the Communication link,
+		# a successfully delivered workflow email disappears from the record activity
+		# timeline; without the savepoint, a queueing failure could leave a false
+		# timeline entry behind.
+		if claim_send:
+			claim_send({
+				"recipient": recipient, "sender": sender, "reply_to": reply_to,
+				"subject": subject, "message": message, "raw_html": bool(content["raw_html"]),
+				"subscription_topic": subscription_topic,
+			})
+		savepoint = "automation_workflow_email"
+		frappe.db.savepoint(savepoint)
+		try:
+			if test_recipient:
+				communication_name, delivery_message = None, message
+			else:
+				communication_name = _create_outbound_communication(
+					run,
+					sender=sender,
+					recipient=recipient,
+					subject=subject,
+					message=message,
+					email_template=content.get("email_template"),
+				)
+				delivery_message, tracked_link_count = decorate_workflow_email_links(
+					message,
+					communication_name,
+				)
+				if bool(content["raw_html"]):
+					delivery_message = ensure_workflow_open_tracking(delivery_message)
+			if communication_name and delivery_message != message:
+				frappe.db.set_value(
+					"Communication",
+					communication_name,
+					"content",
+					delivery_message,
+					update_modified=False,
+				)
+			sendmail_options = {
+				"recipients": [recipient],
+				"sender": sender,
+				"reply_to": reply_to or None,
+				"subject": subject,
+				"content": delivery_message,
+				"delayed": True,
+				"reference_doctype": run.record_doctype,
+				"reference_name": run.record_name,
+				"communication": communication_name,
+				"add_unsubscribe_link": 1,
+				"unsubscribe_message": _("Unsubscribe"),
+				"raw_html": bool(content["raw_html"]),
+				"add_css": not bool(content["raw_html"]),
+			}
+			if consent_urls:
+				sendmail_options.update(add_unsubscribe_link=0,
+					unsubscribe_method="/api/method/finbyzreach.subscription_preferences.unsubscribe_address",
+					unsubscribe_params={"email_type": subscription_topic, "is_test": bool(test_recipient)})
+			elif run.record_doctype != "Lead":
+				sendmail_options["unsubscribe_method"] = (
+					"/api/method/finbyzai.workflow_builder.integrations.unsubscribe_workflow_email"
+				)
+			queue = frappe.sendmail(
+				**sendmail_options,
+			)
+			if consent_urls and subscription_topic != "Transactional" and queue:
+				from finbyzreach.consent import add_list_headers
+				add_list_headers(queue, consent_urls["unsubscribe_url"])
+			if not queue or not getattr(queue, "name", None):
+				raise AutomationError(_("Frappe did not create an Email Queue record."))
+		except Exception:
+			frappe.db.rollback(save_point=savepoint)
+			raise
 		else:
-			communication_name = _create_outbound_communication(
-				run,
-				sender=sender,
-				recipient=recipient,
-				subject=subject,
-				message=message,
-				email_template=content.get("email_template"),
-			)
-			delivery_message, tracked_link_count = decorate_workflow_email_links(
-				message,
-				communication_name,
-			)
-			if bool(content["raw_html"]):
-				delivery_message = ensure_workflow_open_tracking(delivery_message)
-		if communication_name and delivery_message != message:
-			frappe.db.set_value(
-				"Communication",
-				communication_name,
-				"content",
-				delivery_message,
-				update_modified=False,
-			)
-		sendmail_options = {
-			"recipients": [recipient],
-			"sender": sender,
-			"reply_to": reply_to or None,
-			"subject": subject,
-			"content": delivery_message,
-			"delayed": True,
-			"reference_doctype": run.record_doctype,
-			"reference_name": run.record_name,
-			"communication": communication_name,
-			"add_unsubscribe_link": 1,
-			"unsubscribe_message": _("Unsubscribe"),
-			"raw_html": bool(content["raw_html"]),
-			"add_css": not bool(content["raw_html"]),
-		}
-		if consent_urls:
-			sendmail_options.update(add_unsubscribe_link=0,
-				unsubscribe_method="/api/method/finbyzreach.subscription_preferences.unsubscribe_address",
-				unsubscribe_params={"email_type": subscription_topic, "is_test": bool(test_recipient)})
-		elif run.record_doctype != "Lead":
-			sendmail_options["unsubscribe_method"] = (
-				"/api/method/finbyzai.workflow_builder.integrations.unsubscribe_workflow_email"
-			)
-		queue = frappe.sendmail(
-			**sendmail_options,
+			frappe.db.release_savepoint(savepoint)
+		return queue, communication_name
+
+	try:
+		queue, communication_name = _outbox_send(
+			run, channel="EMAIL", recipient=recipient, effect_key=effect_key, record=record,
+			transmit=transmit, test_send=bool(test_recipient),
 		)
-		if consent_urls and subscription_topic != "Transactional" and queue:
-			from finbyzreach.consent import add_list_headers
-			add_list_headers(queue, consent_urls["unsubscribe_url"])
-		if not queue or not getattr(queue, "name", None):
-			raise AutomationError(_("Frappe did not create an Email Queue record."))
-	except Exception:
-		frappe.db.rollback(save_point=savepoint)
-		raise
-	else:
-		frappe.db.release_savepoint(savepoint)
+	except outbox.OutboxRefused as refused:
+		return {
+			"email_queue": None,
+			"communication": None,
+			"recipient": recipient,
+			"sender": sender or None,
+			"reply_to": reply_to or None,
+			"email_template": content.get("email_template"),
+			"content_hash": content.get("content_hash"),
+			"subscription_topic": subscription_topic or None,
+			"suppressed": True,
+			"suppression_reason": str(refused.reason),
+		}
 	return {
 		"email_queue": queue.name,
 		"communication": communication_name,
@@ -886,7 +943,7 @@ def _send_sms_via_frappe_gateway(recipient: str, message: str, *, claim_send: Se
 	return response.status_code
 
 
-def send_frappe_sms(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, claim_send: SendClaim | None = None) -> dict:
+def send_frappe_sms(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, claim_send: SendClaim | None = None, effect_key: str | None = None, test_send: bool = False) -> dict:
 	if not external_actions_enabled():
 		raise AutomationError(_("External workflow actions are disabled in Automation Settings."))
 
@@ -905,19 +962,28 @@ def send_frappe_sms(run, config: dict, *, record, outputs: dict[str, Any], workf
 
 	hook_methods = frappe.get_hooks("send_sms")
 	sender_name = str(config.get("sender_name") or ((workflow_settings or {}).get("communication") or {}).get("default_sms_sender") or "")
-	if hook_methods:
-		# Preserve Frappe's documented extension point. A successful return means the
-		# custom provider accepted responsibility for delivery.
-		send_sms = frappe.get_attr(hook_methods[-1])
-		if claim_send:
-			claim_send({"provider": hook_methods[-1], "recipient": recipient, "message": message, "sender": sender_name})
-		try:
-			send_sms([recipient], message, sender_name, False)
-		except Exception as exc:
-			raise AutomationUnknownCommitError(_("The custom SMS provider failed without confirming delivery.")) from exc
-		status_code = None
-	else:
-		status_code = _send_sms_via_frappe_gateway(recipient, message, **({"claim_send": claim_send} if claim_send else {}))
+
+	def transmit():
+		if hook_methods:
+			# Preserve Frappe's documented extension point. A successful return means the
+			# custom provider accepted responsibility for delivery.
+			send_sms = frappe.get_attr(hook_methods[-1])
+			if claim_send:
+				claim_send({"provider": hook_methods[-1], "recipient": recipient, "message": message, "sender": sender_name})
+			try:
+				send_sms([recipient], message, sender_name, False)
+			except Exception as exc:
+				raise AutomationUnknownCommitError(_("The custom SMS provider failed without confirming delivery.")) from exc
+			return None
+		return _send_sms_via_frappe_gateway(recipient, message, **({"claim_send": claim_send} if claim_send else {}))
+
+	try:
+		status_code = _outbox_send(
+			run, channel="SMS", recipient=recipient, effect_key=effect_key, record=record,
+			transmit=transmit, test_send=test_send,
+		)
+	except outbox.OutboxRefused as refused:
+		raise AutomationError(_("Not sent: {0}").format(refused.reason)) from None
 
 	result = {"recipient": recipient, "status": "SENT", "status_code": status_code, "consent_check": True}
 	if sender_name:
@@ -955,7 +1021,7 @@ def execute_external(
 		)
 	send_options = {"claim_send": claim_send} if claim_send else {}
 	if node_type == "action.send_email":
-		output = queue_email(run, config, record=record, outputs=outputs, workflow_settings=workflow_settings, **send_options)
+		output = queue_email(run, config, record=record, outputs=outputs, workflow_settings=workflow_settings, effect_key=effect_key, **send_options)
 	elif node_type == "action.webhook":
 		output = send_webhook(run, config, record=record, outputs=outputs, effect_key=effect_key, **send_options)
 	elif node_type == "action.instagram_message":
@@ -963,7 +1029,7 @@ def execute_external(
 	elif node_type == "action.asana":
 		output = execute_asana(config, record=record, outputs=outputs)
 	elif node_type == "action.send_sms":
-		output = send_frappe_sms(run, config, record=record, outputs=outputs, workflow_settings=workflow_settings, **send_options)
+		output = send_frappe_sms(run, config, record=record, outputs=outputs, workflow_settings=workflow_settings, effect_key=effect_key, **send_options)
 	else:
 		raise AutomationError(_("Unsupported external action."))
 	return {"status": "COMPLETE", "output": output}

@@ -1,7 +1,9 @@
-"""Channel Outbox: every message that leaves through a gateway.
+"""Channel Outbox: every message that leaves through a gateway, a workflow email or a
+workflow SMS.
 
-A row holds references (the conversation and a Channel Message), not a copy of a phone
-number. Consent is checked again when the row is sent. Retry classes are honest:
+A row holds references (the conversation and a Channel Message, or the record and the
+workflow run), not a copy of a phone number or the text. Consent is checked again when
+the row is sent. Retry classes are honest:
 
 - transient: the provider did not take it, retry later with a growing delay (a scheduled
   job picks it up, nothing sleeps in a worker)
@@ -81,6 +83,8 @@ def send(name: str) -> str:
 	row = _lock(name)
 	if not row or row.status not in OPEN:
 		return row.status if row else "Missing"
+	if not row.conversation:
+		return row.status  # a workflow send: its run retries it through deliver()
 	if row.status == "Retry" and row.next_try and row.next_try > now_datetime():
 		return row.status
 	conversation = frappe.get_doc("Channel Conversation", row.conversation)
@@ -117,6 +121,103 @@ def _apply(row, message, result) -> str:
 	if result.status == channels.BLOCKED:
 		return _finish(row, "Blocked", error=result.error)
 	return _finish(row, "Failed", error=result.error)
+
+
+class OutboxRefused(Exception):
+	"""deliver() did not call the transport. `status` says why: Blocked (consent) or
+	Ambiguous (this send may already have gone out, so it is never sent again)."""
+
+	def __init__(self, status: str, reason: str):
+		super().__init__(reason)
+		self.status = status
+		self.reason = reason
+
+
+RESENDABLE = ("Queued", "Retry", "Failed", "Blocked")
+
+
+def deliver(
+	send_key: str,
+	transmit,
+	*,
+	channel: str,
+	contacts: list[tuple[str, str]],
+	purpose: str = consent.UTILITY,
+	recipient: str | None = None,
+	reference: tuple[str, str] | None = None,
+	source: tuple[str, str] | None = None,
+	workflow: str | None = None,
+	record=None,
+	classify=None,
+):
+	"""Send one message that belongs to no conversation (a workflow email or SMS) through
+	the outbox, now, in this job, and return what `transmit()` returned.
+
+	The row is written before the send and keyed by `send_key`, so a second call for the
+	same send is refused while the first may have gone out (Sending, Sent, Ambiguous).
+	Consent and the workflow's Suppression Rules are checked right before the send; a
+	refusal raises OutboxRefused and nothing is sent. `classify(exc)` maps a transport
+	error to Retry, Ambiguous, Failed or Blocked (default Failed); the error is re-raised,
+	so the caller keeps its own retry handling.
+	"""
+	name = frappe.db.get_value(OUTBOX, {"send_key": send_key}, "name")
+	if name:
+		frappe.db.get_value(OUTBOX, name, "status", for_update=True)
+		status = frappe.db.get_value(OUTBOX, name, "status")
+		if status not in RESENDABLE:
+			raise OutboxRefused("Ambiguous", _("This message may already have been sent ({0}).").format(status))
+	else:
+		name = (
+			frappe.get_doc(
+				{
+					"doctype": OUTBOX,
+					"send_key": send_key,
+					"channel": (channel or "").upper(),
+					"purpose": consent.MARKETING if purpose == consent.MARKETING else consent.UTILITY,
+					"status": "Queued",
+					"reference_doctype": reference[0] if reference else None,
+					"reference_name": reference[1] if reference else None,
+					"source_doctype": source[0] if source else None,
+					"source_name": source[1] if source else None,
+				}
+			)
+			.insert(ignore_permissions=True, ignore_links=True)
+			.name
+		)
+	decision = consent.can_send(
+		contacts, channel, purpose, recipient=recipient, workflow=workflow, record=record
+	)
+	if not decision.allowed:
+		_update(name, status="Blocked", last_error=decision.reason[:500])
+		raise OutboxRefused("Blocked", decision.reason)
+	attempts = frappe.db.get_value(OUTBOX, name, "attempts") or 0
+	_update(name, status="Sending", attempts=attempts + 1, next_try=None)
+	try:
+		result = transmit()
+	except Exception as exc:
+		status = (classify(exc) if classify else None) or "Failed"
+		_update(name, status=status, last_error=str(exc)[:500])
+		raise
+	_update(name, status="Sent", last_error="", provider_id=str(_provider_id(result) or "")[:140])
+	return result
+
+
+def _provider_id(result):
+	"""The provider's id for what transmit() returned: an Email Queue, a status code."""
+	if isinstance(result, tuple):
+		result = result[0] if result else None
+	if isinstance(result, dict):
+		return result.get("email_queue") or result.get("provider_id") or result.get("status_code")
+	return getattr(result, "name", None) or (result if isinstance(result, str | int) else None)
+
+
+def _update(name: str, **values) -> None:
+	# a plain UPDATE: no document hooks, and the caller's open savepoints are not touched
+	table = frappe.qb.DocType(OUTBOX)
+	query = frappe.qb.update(table).set(table.modified, now_datetime())
+	for field, value in values.items():
+		query = query.set(table[field], value)
+	query.where(table.name == name).run()
 
 
 def _finish(row, status: str, *, error: str | None = None, provider_id: str | None = None, next_try=None) -> str:
@@ -157,6 +258,7 @@ def process_due() -> None:
 		OUTBOX,
 		filters=[
 			["status", "in", list(OPEN)],
+			["conversation", "is", "set"],
 			["modified", "<", add_to_date(now_datetime(), minutes=-1)],
 		],
 		or_filters=[

@@ -719,25 +719,11 @@ def active_policy_dependency_fields(record_doctype: str, record_name: str) -> se
 
 
 def _matching_suppression(workflow_name: str, record) -> Any | None:
-	if not frappe.db.table_exists("Automation Suppression Rule"):
-		return None
-	now = now_datetime()
-	rows = frappe.get_list(
-		"Automation Suppression Rule",
-		filters={"workflow": workflow_name, "enabled": 1},
-		fields=["name", "title", "reason", "condition_json", "valid_from", "valid_until"],
-		order_by="priority asc, creation asc",
-		ignore_permissions=True,
-		limit=0,
-	)
-	for row in rows:
-		if row.valid_from and row.valid_from > now:
-			continue
-		if row.valid_until and row.valid_until < now:
-			continue
-		if evaluate_expression(parse_object(row.condition_json, "suppression condition"), record):
-			return row
-	return None
+	"""The rule that keeps `record` out of the workflow. One lookup, shared with the
+	send-time consent check (finbyzai.hub.channels.consent.can_send)."""
+	from finbyzai.hub.channels.consent import suppression_rule
+
+	return suppression_rule(workflow_name, record)
 
 
 def _timeline_note(doctype: str, name: str, text: str) -> None:
@@ -1685,19 +1671,23 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 				})
 			user_email, user_mobile = frappe.db.get_value("User", recipient, ["email", "mobile_no"]) or (None, None)
 			if "email" in channels and user_email:
-				frappe.sendmail(
-					recipients=[user_email],
-					subject=subject,
-					message=_notification_email_html(message, record, record_url),
-					reference_doctype=record.doctype,
-					reference_name=record.name,
-				)
-				delivered = True
+				delivered = _notify_through_outbox(
+					ledger, run, record, recipient, "EMAIL",
+					lambda: frappe.sendmail(
+						recipients=[user_email],
+						subject=subject,
+						message=_notification_email_html(message, record, record_url),
+						reference_doctype=record.doctype,
+						reference_name=record.name,
+					),
+				) or delivered
 			if "sms" in channels and user_mobile:
 				from frappe.core.doctype.sms_settings.sms_settings import send_sms
 
-				send_sms([user_mobile], f"{subject}: {message} {record_url}"[:480], success_msg=False)
-				delivered = True
+				delivered = _notify_through_outbox(
+					ledger, run, record, recipient, "SMS",
+					lambda: send_sms([user_mobile], f"{subject}: {message} {record_url}"[:480], success_msg=False),
+				) or delivered
 			if delivered:
 				sent.append(recipient)
 		if not sent:
@@ -1710,6 +1700,26 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 	ledger.completed_at = now_datetime()
 	ledger.save(ignore_permissions=True)
 	return result
+
+
+def _notify_through_outbox(ledger, run, record, user: str, channel: str, transmit) -> bool:
+	"""Send one staff notification through the hub outbox. False when the user opted out
+	of this channel, so the step can try the next channel or recipient."""
+	from finbyzai.hub.channels import outbox
+
+	key = hashlib.sha256(f"notify:{ledger.effect_key}:{channel}:{user}".encode()).hexdigest()
+	try:
+		outbox.deliver(
+			key,
+			transmit,
+			channel=channel,
+			contacts=[("User", user)],
+			reference=(record.doctype, record.name),
+			source=("Automation Run", run.name),
+		)
+	except outbox.OutboxRefused:
+		return False
+	return True
 
 
 def _send_key(ledger) -> str | None:

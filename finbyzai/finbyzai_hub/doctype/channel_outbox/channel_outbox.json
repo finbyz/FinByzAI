@@ -9,6 +9,7 @@
   "send_key",
   "conversation",
   "message",
+  "channel",
   "purpose",
   "status",
   "column_break_1",
@@ -18,6 +19,8 @@
   "flow_run",
   "reference_doctype",
   "reference_name",
+  "source_doctype",
+  "source_name",
   "last_error"
  ],
  "fields": [
@@ -38,7 +41,7 @@
    "label": "Conversation",
    "options": "Channel Conversation",
    "read_only": 1,
-   "reqd": 1
+   "description": "Empty for a workflow email or SMS, which belongs to no conversation."
   },
   {
    "fieldname": "message",
@@ -46,6 +49,15 @@
    "label": "Message",
    "options": "Channel Message",
    "read_only": 1
+  },
+  {
+   "fieldname": "channel",
+   "fieldtype": "Data",
+   "label": "Channel",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "EMAIL or SMS for a workflow send. A gateway send uses its gateway's adapter."
   },
   {
    "default": "utility",
@@ -110,6 +122,21 @@
    "read_only": 1
   },
   {
+   "fieldname": "source_doctype",
+   "fieldtype": "Link",
+   "label": "Source Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Source",
+   "options": "source_doctype",
+   "read_only": 1,
+   "description": "The workflow run that sent it."
+  },
+  {
    "fieldname": "last_error",
    "fieldtype": "Small Text",
    "label": "Last Error",
@@ -121,7 +148,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 04:39:44.968415",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "Channel Outbox",

@@ -112,7 +112,7 @@ def _really_send(entry: dict, node: dict, run, record, outputs: dict, tester: di
 			if not phone:
 				return _outcome(entry, SKIPPED, _("No test phone number was given, so the SMS was not sent."))
 			config.update(recipient=phone, require_consent=0, message="[TEST] " + str(config.get("message") or ""))
-			entry["output"] = external.send_frappe_sms(run, config, record=record, outputs=outputs, workflow_settings=settings)
+			entry["output"] = external.send_frappe_sms(run, config, record=record, outputs=outputs, workflow_settings=settings, test_send=True)
 			return _outcome(entry, REAL, _("SMS sent to {0}.").format(phone))
 		if node_type == "action.instagram_message":
 			target = tester.get("instagram_id")
