@@ -26,7 +26,7 @@ All 24 passed a live call on 14 Dec 2026 (test copy) and the 8 used in the last 
 | Content Writer, FAQ Generator, SEO Generator, Schema Builder v1, Chatbot Prompt Generator, LinkedIn Content Agent, Page Promotion Agent | AI Function, grounded on a Flow KB where the old agent had one, page read first where it had the URL tool | On migrate (finbyzai eb283fe, af7fd61). FAQ Generator becomes `faq_generator_with_knowledge`. Needs the three Flow KBs first (TASK41808). |
 | Job Skills Extractor | Hub function `job_skills_extractor` | Linked on migrate (fcbe0f3). |
 | FAQs Agent | Hub function `faq_generator` | Linked on migrate (fcbe0f3). |
-| Email Builder Copilot | Flow agent in finbyzreach (mail engine) | Open. Prompt not read yet. |
+| Email Builder Copilot | AI Function `email_builder_copilot` (same as its Generator and Row Copilot) | On migrate. Its Generate Email Image tool was only named in the prompt: finbyzreach makes images from `src: "generate: ..."` after the reply. Two hint strings in finbyzreach `email_template_builder/ai.py` (lines 548 and 783) still say to use the tool; fix them in finbyzreach. |
 | Business Card Extractor | AI Function with image input | Open: AI Functions have no image input. |
 | Social Media Image Generation Agent | Image AI Function | Open: needs a decision on what replaces LLM records for image models. |
 

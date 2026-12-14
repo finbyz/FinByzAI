@@ -261,7 +261,8 @@ class TestAgentConversion(IntegrationTestCase):
 		from finbyzai.hub import agent_conversion
 
 		agent = frappe.db.get_value(
-			"AI Agent Tool", {"parenttype": "AI Agent", "tool": ("not in", agent_conversion.URL_TOOLS)}, "parent"
+			"AI Agent Tool", {"parenttype": "AI Agent", "tool": ("not in", agent_conversion.URL_TOOLS), "parent": ("not in", list(agent_conversion.UNUSED_TOOLS))},
+			"parent",
 		)
 		if not agent:
 			self.skipTest("no AI Agent with tools other than the URL readers")
@@ -363,6 +364,19 @@ class TestAgentConversion(IntegrationTestCase):
 			with patch.object(frappe.db, "exists", return_value=True):
 				self.assertEqual(agent_conversion.relink_converted(), [agent])
 		set_value.assert_called_once_with("AI Agent", agent, "flow_agent", "x/y", update_modified=False)
+
+	def test_email_builder_copilot_converts_despite_its_image_tool(self):
+		from finbyzai.hub import agent_conversion
+
+		def agent(name):
+			return SimpleNamespace(
+				name=name, tools=[SimpleNamespace(tool="Generate Email Image")], knowledge_base=None, agent_type="",
+				max_iterations=3, get=lambda key: None, messages=[],
+			)
+
+		agent_conversion._check_one_shot(agent("Email Builder Copilot"))
+		with self.assertRaisesRegex(frappe.ValidationError, "it has tools"):
+			agent_conversion._check_one_shot(agent("Some Other Agent"))
 
 	def test_agent_that_sends_an_image_is_refused(self):
 		from finbyzai.hub import agent_conversion

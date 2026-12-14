@@ -26,6 +26,9 @@ from finbyzai.hub.prompts import publish_text
 # read one page, so a function reads it first (hub page-text handlers, finbyz.tech hosts only).
 URL_TOOLS = ("Extract main content from url", "Extract content from url")
 MAX_STEPS_FOR_PAGE_READ = 3
+# A tool the prompt only mentions. The Email Builder Copilot asks for an image as `src: "generate: ..."`
+# and finbyzreach makes it afterwards (email_template_builder/ai.py), so the function loses nothing.
+UNUSED_TOOLS = {"Email Builder Copilot": ("Generate Email Image",)}
 # The hub ships functions for these two agents (builtin_functions.py): link them, never convert.
 BUILTIN_FUNCTIONS = {"Job Skills Extractor": "job_skills_extractor", "FAQs Agent": "faq_generator"}
 # Old agents that became Flow agents in their owner app. Finbyz Bot is not listed: the website
@@ -130,8 +133,13 @@ def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | No
 	return name
 
 
+def _tools(doc) -> list[str]:
+	"""The agent's tools, without ones its prompt only mentions."""
+	return [row.tool for row in doc.tools or [] if row.tool not in UNUSED_TOOLS.get(doc.name, ())]
+
+
 def _reads_page_only(doc) -> bool:
-	tools = [row.tool for row in doc.tools or []]
+	tools = _tools(doc)
 	return bool(tools) and all(tool in URL_TOOLS for tool in tools) and (doc.max_iterations or 0) <= MAX_STEPS_FOR_PAGE_READ
 
 
@@ -233,7 +241,7 @@ def to_jinja(template: str) -> str:
 
 def _check_one_shot(doc) -> None:
 	reasons = []
-	if doc.tools and not _reads_page_only(doc):
+	if _tools(doc) and not _reads_page_only(doc):
 		reasons.append(_("it has tools"))
 	if doc.knowledge_base and not _flow_knowledge_base(doc.knowledge_base):
 		reasons.append(_("its knowledge base {0} has no Flow knowledge base yet").format(doc.knowledge_base))
