@@ -337,7 +337,7 @@ class TestAgentConversion(IntegrationTestCase):
 	def test_a_function_may_name_only_listed_prepare_handlers(self):
 		doc = frappe.new_doc("AI Function")
 		doc.update({"function_name": "hubtest handler", "kind": "Text", "prepare_inputs": "os.system"})
-		with self.assertRaisesRegex(frappe.ValidationError, "may only name a handler"):
+		with self.assertRaisesRegex(frappe.ValidationError, "Only app-synced"):
 			doc._validate_prepare_inputs()
 		doc.prepare_inputs = "finbyzai.hub.builtin_functions.add_page_content"
 		doc._validate_prepare_inputs()
@@ -358,12 +358,19 @@ class TestAgentConversion(IntegrationTestCase):
 			patch.dict(agent_conversion.FLOW_AGENTS, {agent: "x/y"}),
 			patch.object(frappe, "get_all", return_value=[agent]),
 			patch.object(frappe.db, "set_value") as set_value,
+			patch.object(frappe.db, "get_value", return_value=None),
 		):
-			with patch.object(frappe.db, "exists", return_value=False):
+			with patch.object(frappe, "conf", frappe._dict({"finbyzai_flow_run_as": "bot@example.com"})):
+				with patch.object(frappe.db, "exists", return_value=False):
+					self.assertEqual(agent_conversion.relink_converted(), [])
+				with patch.object(frappe.db, "exists", return_value=True):
+					self.assertEqual(agent_conversion.relink_converted(), [agent])
+			# no run-as user, no link: the run would use whoever calls
+			with patch.object(frappe, "conf", frappe._dict()), patch.object(frappe.db, "exists", return_value=True):
 				self.assertEqual(agent_conversion.relink_converted(), [])
-			with patch.object(frappe.db, "exists", return_value=True):
-				self.assertEqual(agent_conversion.relink_converted(), [agent])
-		set_value.assert_called_once_with("AI Agent", agent, "flow_agent", "x/y", update_modified=False)
+		set_value.assert_called_once_with(
+			"AI Agent", agent, {"flow_agent": "x/y", "flow_run_as": "bot@example.com"}, update_modified=False
+		)
 
 	def test_email_builder_copilot_converts_despite_its_image_tool(self):
 		from finbyzai.hub import agent_conversion
@@ -391,7 +398,7 @@ class TestAgentConversion(IntegrationTestCase):
 		agent_conversion._check_one_shot(doc)  # the caller's image_url input is passed on by the function
 
 	def test_a_function_sends_image_url_as_an_image(self):
-		from finbyzai.hub.functions import FunctionCall, FunctionError
+		from finbyzai.hub.functions import FunctionCall
 
 		run = FunctionCall.__new__(FunctionCall)
 		run.inputs = {}
@@ -400,9 +407,42 @@ class TestAgentConversion(IntegrationTestCase):
 		parts = run._user_message("")["content"]
 		self.assertEqual(parts[1], {"type": "image_url", "image_url": {"url": "https://example.com/card.jpg"}})
 		self.assertEqual(parts[0]["text"], "Read the image.")
+		# anything else is plain context, as before, and a huge data URL is not sent
 		run.inputs = {"image_url": "http://example.com/card.jpg"}
-		with self.assertRaises(FunctionError):
-			run._user_message("hi")
+		self.assertEqual(run._user_message("hi"), {"role": "user", "content": "hi"})
+		run.inputs = {"image_url": "data:image/png;base64," + "A" * 7_000_000}
+		self.assertEqual(run._user_message("hi"), {"role": "user", "content": "hi"})
+
+	def test_page_reads_follow_redirects_only_on_allowed_hosts(self):
+		from finbyzai.hub import builtin_functions
+
+		def reply(location=None):
+			return SimpleNamespace(
+				is_redirect=bool(location), headers={"Location": location or ""}, text="<p>ok</p>", raise_for_status=lambda: None
+			)
+
+		with patch("requests.get", side_effect=[reply("/b"), reply()]) as get:
+			self.assertEqual(builtin_functions.page_text("https://finbyz.tech/a"), "ok")
+		self.assertFalse(get.call_args.kwargs["allow_redirects"])
+		with patch("requests.get", side_effect=[reply("http://169.254.169.254/")]):
+			with self.assertRaisesRegex(frappe.ValidationError, "Pages can be read only from"):
+				builtin_functions.page_text("https://finbyz.tech/a")
+
+	def test_the_page_url_can_come_from_the_query(self):
+		from finbyzai.hub import builtin_functions
+
+		with patch.object(builtin_functions, "page_text", return_value="body"):
+			out = builtin_functions.add_page_text({"query": "Summarise https://finbyz.tech/about-us please"})
+		self.assertEqual(out["page_text"], "body")
+
+	def test_only_hub_handlers_can_be_set_by_users(self):
+		from finbyzai.hub.registry import HUB_PREPARE_INPUTS
+
+		doc = frappe.new_doc("AI Function")
+		doc.update({"function_name": "hubtest handler2", "kind": "Text", "prepare_inputs": "some_app.handlers.prepare"})
+		with patch("finbyzai.hub.registry.allowed_prepare_inputs", return_value=HUB_PREPARE_INPUTS | {"some_app.handlers.prepare"}):
+			with self.assertRaisesRegex(frappe.ValidationError, "Only app-synced"):
+				doc._validate_prepare_inputs()
 
 
 class TestModelCredentials(IntegrationTestCase):

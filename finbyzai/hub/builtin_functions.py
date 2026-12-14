@@ -258,10 +258,19 @@ def knowledge_functions() -> list[dict[str, Any]]:
 
 def add_page_text(inputs: dict[str, Any]) -> dict[str, Any]:
 	"""The FAQs Agent read the page itself through a tool; a function gets the text first."""
-	if inputs.get("page_text") or not inputs.get("url"):
+	url = inputs.get("url") or _url_in(inputs.get("query"))
+	if inputs.get("page_text") or not url:
 		return inputs
-	inputs["page_text"] = page_text(inputs["url"])
+	inputs["page_text"] = page_text(url)
 	return inputs
+
+
+def _url_in(text) -> str | None:
+	"""The old agents let the model pick the URL from the query text."""
+	import re
+
+	match = re.search(r"https?://[^\s<>\"')]+", text or "")
+	return match.group(0) if match else None
 
 
 def add_page_content(inputs: dict[str, Any]) -> dict[str, Any]:
@@ -269,7 +278,7 @@ def add_page_content(inputs: dict[str, Any]) -> dict[str, Any]:
 	with its URL tool when content was empty. Same host allow-list as `page_text`."""
 	if inputs.get("content"):
 		return inputs
-	if url := inputs.get("page_url") or inputs.get("url"):
+	if url := inputs.get("page_url") or inputs.get("url") or _url_in(inputs.get("query")):
 		inputs["content"] = page_text(url)
 	return inputs
 
@@ -278,13 +287,20 @@ def page_text(url: str) -> str:
 	import requests
 	from bs4 import BeautifulSoup
 
-	from urllib.parse import urlparse
+	from urllib.parse import urljoin, urlparse
 
-	parsed = urlparse(url)
 	allowed = frappe.conf.get("finbyzai_page_fetch_hosts") or DEFAULT_FETCH_HOSTS
-	if parsed.scheme not in ("http", "https") or parsed.hostname not in allowed:
-		frappe.throw(frappe._("Pages can be read only from: {0}.").format(", ".join(allowed)))
-	response = requests.get(url, timeout=FETCH_TIMEOUT, headers={"User-Agent": "FinByzAI"})
+	# redirects are followed by hand so that every hop stays on an allowed host
+	for _hop in range(4):
+		parsed = urlparse(url)
+		if parsed.scheme not in ("http", "https") or parsed.hostname not in allowed:
+			frappe.throw(frappe._("Pages can be read only from: {0}.").format(", ".join(allowed)))
+		response = requests.get(url, timeout=FETCH_TIMEOUT, headers={"User-Agent": "FinByzAI"}, allow_redirects=False)
+		if not response.is_redirect:
+			break
+		url = urljoin(url, response.headers.get("Location", ""))
+	else:
+		frappe.throw(frappe._("The page redirects too many times."))
 	response.raise_for_status()
 	soup = BeautifulSoup(response.text, "html.parser")
 	for tag in soup(["script", "style", "nav", "header", "footer", "noscript"]):

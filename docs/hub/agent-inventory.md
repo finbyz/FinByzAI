@@ -28,7 +28,7 @@ All 24 passed a live call on 14 Dec 2026 (test copy) and the 8 used in the last 
 | FAQs Agent | Hub function `faq_generator` | Linked on migrate (fcbe0f3). |
 | Email Builder Copilot | AI Function `email_builder_copilot` (same as its Generator and Row Copilot) | On migrate. Its Generate Email Image tool was only named in the prompt: finbyzreach makes images from `src: "generate: ..."` after the reply. The two hint strings in finbyzreach `email_template_builder/ai.py` that named the tool now say `src: "generate: ..."` (finbyzreach cddd7a6, syntax-checked only). |
 | Business Card Extractor | AI Function `business_card_extractor` | On migrate. AI Functions now send an `image_url` input (https or data:image URL) as an image. The old agent also took base64 and file-id forms; no caller was found in ai_crm, finbyzreach or finbyz, so check who calls it. |
-| Social Media Image Generation Agent | Image AI Function `social_media_image`, declared by ai_crm (ed6f2d4) | Linked on migrate (fd87e4c). Same image model as the old agent (`openrouter/google/gemini-3.1-flash-image`), caller's `query` is the prompt. The LLM doctype stays until Flow Model has an image flag; image functions still use LLM records. |
+| Social Media Image Generation Agent | Image AI Function `social_media_image`, declared by ai_crm (ed6f2d4) | Not linked: no caller was found, and the shim would return a different shape than the old image path. Link it once its callers are checked. |
 
 Which KB maps where (proposed in TASK41808, please check): `finbyz_tech_knowledge_base` to "FinByz website",
 `finbyz_marketing_retriver` to "FinByz marketing and sales", `finbyz_tech_ai_knowledge_base` to "FinByz products and AI".

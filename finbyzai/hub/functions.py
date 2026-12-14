@@ -44,6 +44,9 @@ def run_function(
 	return call.run()
 
 
+MAX_IMAGE_URL_LENGTH = 7_000_000  # about a 5 MB image as base64
+
+
 class FunctionCall:
 	def __init__(self, fn, inputs: dict, reference_doctype: str | None, reference_name: str | None):
 		self.fn = fn
@@ -54,9 +57,10 @@ class FunctionCall:
 
 	def run(self) -> dict[str, Any]:
 		if self.fn.prepare_inputs:
-			from finbyzai.hub.registry import allowed_prepare_inputs
+			from finbyzai.hub.registry import HUB_PREPARE_INPUTS, allowed_prepare_inputs
 
-			if self.fn.prepare_inputs not in allowed_prepare_inputs():
+			own = self.fn.prepare_inputs in HUB_PREPARE_INPUTS
+			if not (own or self.fn.is_system_generated) or self.fn.prepare_inputs not in allowed_prepare_inputs():
 				frappe.throw(_("AI Function {0} has an untrusted prepare_inputs handler.").format(self.fn.name), FunctionError)
 			self.inputs = frappe.get_attr(self.fn.prepare_inputs)(dict(self.inputs))
 		if self.fn.kind == "Embedding":
@@ -101,8 +105,9 @@ class FunctionCall:
 		if not url:
 			return {"role": "user", "content": text}
 		url = str(url).strip()
-		if not url.startswith(("https://", "data:image/")):
-			frappe.throw(_("image_url must be an https URL or a data:image URL."), FunctionError)
+		# any other value is plain context for the prompt, as before
+		if not url.startswith(("https://", "data:image/")) or len(url) > MAX_IMAGE_URL_LENGTH:
+			return {"role": "user", "content": text}
 		return {
 			"role": "user",
 			"content": [{"type": "text", "text": text or "Read the image."}, {"type": "image_url", "image_url": {"url": url}}],

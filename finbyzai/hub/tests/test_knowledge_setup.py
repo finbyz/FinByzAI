@@ -34,10 +34,26 @@ class TestKnowledgeSetup(IntegrationTestCase):
 	def test_a_model_without_credentials_is_not_picked(self):
 		with (
 			patch.object(frappe.db, "get_single_value", return_value=None),
+			patch.object(frappe, "conf", frappe._dict()),
 			patch.object(frappe, "get_all", return_value=["bare", "keyed"]),
 			patch.object(knowledge_setup.flow_bridge, "get_model", side_effect=lambda n: {"api_key": "k" if n == "keyed" else None, "base_url": None}),
 		):
 			self.assertEqual(knowledge_setup.embedding_model(), "keyed")
+
+	def test_several_ready_models_need_a_choice_in_site_config(self):
+		keyed = {"api_key": "k", "base_url": None}
+		with (
+			patch.object(frappe.db, "get_single_value", return_value=None),
+			patch.object(frappe, "conf", frappe._dict()),
+			patch.object(frappe, "get_all", return_value=["a", "b"]),
+			patch.object(knowledge_setup.flow_bridge, "get_model", return_value=keyed),
+		):
+			self.assertIsNone(knowledge_setup.embedding_model())
+		with (
+			patch.object(frappe.db, "get_single_value", return_value=None),
+			patch.object(frappe, "conf", frappe._dict({knowledge_setup.EMBEDDING_MODEL_CONFIG: "b"})),
+		):
+			self.assertEqual(knowledge_setup.embedding_model(), "b")
 
 	def test_sitemap_needs_a_configured_url_and_is_not_added_twice(self):
 		with patch.object(frappe, "conf", frappe._dict()):

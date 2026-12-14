@@ -36,10 +36,10 @@ class AIFunction(Document):
 		if (self.is_new() and self.is_system_generated) or (not self.is_new() and self.has_value_changed("is_system_generated")):
 			frappe.throw(_("Only app sync may mark an AI Function as system generated."))
 		if self.prepare_inputs and (self.is_new() or self.has_value_changed("prepare_inputs")):
-			from finbyzai.hub.registry import allowed_prepare_inputs
+			from finbyzai.hub.registry import HUB_PREPARE_INPUTS
 
-			if self.prepare_inputs not in allowed_prepare_inputs():
-				frappe.throw(_("prepare_inputs may only name a handler that finbyzai or an engine app lists."))
+			if self.prepare_inputs not in HUB_PREPARE_INPUTS:
+				frappe.throw(_("Only app-synced AI Functions may set prepare_inputs, apart from the hub's own page handlers."))
 
 	def _validate_locked(self):
 		if not self.is_system_generated or self.flags.from_app_sync or self.is_new():

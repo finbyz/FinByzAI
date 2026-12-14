@@ -33,8 +33,6 @@ UNUSED_TOOLS = {"Email Builder Copilot": ("Generate Email Image",)}
 BUILTIN_FUNCTIONS = {
 	"Job Skills Extractor": "job_skills_extractor",
 	"FAQs Agent": "faq_generator",
-	# declared by ai_crm (finbyzai_functions hook), linked when that app is installed
-	"Social Media Image Generation Agent": "social_media_image",
 }
 # Old agents that became Flow agents in their owner app. Finbyz Bot is not listed: the website
 # bot moves with chatforge onto the public API and widget (docs/hub/chatforge-migration.md).
@@ -227,8 +225,11 @@ def relink_converted() -> list[str]:
 	linked = []
 	for agent in frappe.get_all("AI Agent", filters={"ai_function": ("is", "not set"), "flow_agent": ("is", "not set")}, pluck="name"):
 		if flow_agent := FLOW_AGENTS.get(agent):
-			if frappe.db.exists("Flow Agent", flow_agent):
-				frappe.db.set_value("AI Agent", agent, "flow_agent", flow_agent, update_modified=False)
+			# the Flow run needs a user with the roles its tools use, never the caller's session
+			run_as = frappe.db.get_value("AI Agent", agent, "flow_run_as") or frappe.conf.get("finbyzai_flow_run_as")
+			if run_as and frappe.db.exists("Flow Agent", flow_agent):
+				values = {"flow_agent": flow_agent, "flow_run_as": run_as}
+				frappe.db.set_value("AI Agent", agent, values, update_modified=False)
 				linked.append(agent)
 			continue
 		if function := BUILTIN_FUNCTIONS.get(agent):
