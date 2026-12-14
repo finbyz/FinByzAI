@@ -22,8 +22,8 @@ async function mockHub(page: Page) {
       case 'automation_options':
         return route.fulfill(ok({ agents: [{ name: 'Support', title: 'Support' }], functions: [], automations: [], users: [{ name: 'bot@example.com', full_name: 'Service Bot' }] }))
       case 'save_automation': {
-        const body = new URLSearchParams(route.request().postData() ?? '')
-        saved.push(JSON.parse(body.get('values') ?? '{}'))
+        const body = JSON.parse(route.request().postData() ?? '{}') as { values?: string }
+        saved.push(JSON.parse(body.values ?? '{}'))
         return route.fulfill(ok({ name: 'AUTO-1', title: 'Greet new leads', enabled: 0, status: 'Draft', last_error: null }))
       }
       case 'monitor_runs':
@@ -53,6 +53,7 @@ test('Studio home, agent list and create path', async ({ page }) => {
 
   await page.getByRole('link', { name: 'New agent' }).click()
   await page.getByLabel('Title').fill('Helper')
+  await page.getByLabel('Model').selectOption('gpt')
   await page.getByRole('tab', { name: 'Instructions and skills' }).click()
   await page.getByLabel('Instructions').fill('Answer politely.')
   await page.getByRole('button', { name: 'Save' }).click()
