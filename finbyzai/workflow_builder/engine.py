@@ -4305,7 +4305,10 @@ def simulate_graph(graph: dict, record, *, start_node_id: str | None = None, exe
 			entry["status"] = "OBSERVED"
 			entry["confidence"] = "observed"
 			email = str(resolve_value(config.get("email"), record=record, outputs=outputs) or "").strip()
-			entry["output"] = _email_verification(email, bool(cint(config.get("check_mailbox"))))
+			# never probe mail servers from a simulation: port 25 probes can hold a web worker ~16 s
+			entry["output"] = _email_verification(email, False)
+			if cint(config.get("check_mailbox")):
+				entry["output"]["mailbox"] = "not_checked"
 		elif node["type"] == "action.mark_communications_read":
 			entry["status"] = "PREDICTED"
 			entry["confidence"] = "predicted"

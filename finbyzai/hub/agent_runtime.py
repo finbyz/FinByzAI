@@ -239,7 +239,9 @@ def _scope_key(user: str, key: str) -> str:
 	return f"{user}:{key}"[:100]
 
 
-def run_in_background(automation: str, names: list[str], key: str, user: str) -> None:
+def run_in_background(automation: str, names: list[str], key: str, user: str | None = None) -> None:
+	# user defaults for jobs queued by 16.2.1, which did not pass it (enqueue keeps the session user)
+	user = user or frappe.session.user
 	row = frappe.db.get_value(
 		"Agent Automation",
 		automation,
