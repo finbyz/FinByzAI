@@ -44,6 +44,9 @@ def run_function(
 	return call.run()
 
 
+MAX_IMAGE_URL_LENGTH = 7_000_000  # about a 5 MB image as base64
+
+
 class FunctionCall:
 	def __init__(self, fn, inputs: dict, reference_doctype: str | None, reference_name: str | None):
 		self.fn = fn
@@ -54,9 +57,10 @@ class FunctionCall:
 
 	def run(self) -> dict[str, Any]:
 		if self.fn.prepare_inputs:
-			from finbyzai.hub.registry import allowed_prepare_inputs
+			from finbyzai.hub.registry import HUB_PREPARE_INPUTS, allowed_prepare_inputs
 
-			if not self.fn.is_system_generated or self.fn.prepare_inputs not in allowed_prepare_inputs():
+			own = self.fn.prepare_inputs in HUB_PREPARE_INPUTS
+			if not (own or self.fn.is_system_generated) or self.fn.prepare_inputs not in allowed_prepare_inputs():
 				frappe.throw(_("AI Function {0} has an untrusted prepare_inputs handler.").format(self.fn.name), FunctionError)
 			self.inputs = frappe.get_attr(self.fn.prepare_inputs)(dict(self.inputs))
 		if self.fn.kind == "Embedding":
@@ -68,7 +72,7 @@ class FunctionCall:
 			return self._classify(system, user)
 		if self.fn.kind in JSON_KINDS:
 			return self._json(system, user)
-		text = self._complete([*_system(system), {"role": "user", "content": user}])
+		text = self._complete([*_system(system), self._user_message(user)])
 		return self._result(text, None)
 
 	# --- prompt -----------------------------------------------------------------
@@ -95,6 +99,20 @@ class FunctionCall:
 		passages = knowledge.retrieve(kbs, query, limit=6)
 		return "\n\n".join(f"[{i + 1}] {p.get('text') or p.get('content') or ''}" for i, p in enumerate(passages))
 
+	def _user_message(self, text: str) -> dict[str, Any]:
+		"""The user turn. An input named `image_url` (https or data:image URL) goes along as an image."""
+		url = self.inputs.get("image_url")
+		if not url:
+			return {"role": "user", "content": text}
+		url = str(url).strip()
+		# any other value is plain context for the prompt, as before
+		if not url.startswith(("https://", "data:image/")) or len(url) > MAX_IMAGE_URL_LENGTH:
+			return {"role": "user", "content": text}
+		return {
+			"role": "user",
+			"content": [{"type": "text", "text": text or "Read the image."}, {"type": "image_url", "image_url": {"url": url}}],
+		}
+
 	# --- kinds ------------------------------------------------------------------
 
 	def _json(self, system: str, user: str) -> dict[str, Any]:
@@ -102,7 +120,7 @@ class FunctionCall:
 		instructions = "Reply with one JSON object only, no other text."
 		if schema:
 			instructions += f" It must match this JSON schema:\n{json.dumps(schema)}"
-		messages = [*_system(f"{system}\n\n{instructions}".strip()), {"role": "user", "content": user}]
+		messages = [*_system(f"{system}\n\n{instructions}".strip()), self._user_message(user)]
 		text = self._complete(messages)
 		value, problem = parse_json(text, schema)
 		if problem:
@@ -126,7 +144,7 @@ class FunctionCall:
 			f"{options}\n"
 			'Reply with JSON only: {"label": "<one label>", "confidence": <0 to 1>, "reason": "<one short sentence>"}'
 		)
-		text = self._complete([*_system(f"{system}\n\n{instructions}".strip()), {"role": "user", "content": user}])
+		text = self._complete([*_system(f"{system}\n\n{instructions}".strip()), self._user_message(user)])
 		value, problem = parse_json(text, None)
 		label = str(value.get("label") or "").strip() if isinstance(value, dict) and not problem else ""
 		confidence = flt(value.get("confidence")) if isinstance(value, dict) and not problem else 0.0

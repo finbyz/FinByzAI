@@ -35,9 +35,17 @@ def sync() -> None:
 		_safely(f"AI Function {definition.get('name')}", sync_function, app, definition)
 
 
+# handlers the hub itself ships; converted agents use them, so any function may name them
+HUB_PREPARE_INPUTS = {
+	"finbyzai.hub.builtin_functions.add_page_text",
+	"finbyzai.hub.builtin_functions.add_page_content",
+}
+
+
 def allowed_prepare_inputs() -> set[str]:
-	"""Dotted paths declared in enabled finbyzai_functions hooks."""
-	return {item["prepare_inputs"] for _app, item in _definitions("finbyzai_functions") if item.get("prepare_inputs")}
+	"""The hub's own handlers and dotted paths declared in enabled finbyzai_functions hooks."""
+	declared = {item["prepare_inputs"] for _app, item in _definitions("finbyzai_functions") if item.get("prepare_inputs")}
+	return declared | HUB_PREPARE_INPUTS
 
 
 def _definitions(hook: str):
