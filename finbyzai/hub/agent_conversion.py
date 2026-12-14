@@ -23,6 +23,16 @@ from finbyzai.hub.prompts import publish_text
 
 # read left to right, as Python's str.format does: escaped braces or a placeholder
 CONVERTED_TIMEOUT = 180  # seconds; the old engine had no short limit
+# Old FinByzAI Knowledge Base to the Flow knowledge base that took it in (names proposed in
+# TASK41808). An agent with a knowledge base converts only when that Flow base exists.
+KNOWLEDGE_BASE_MAP = {
+	"finbyz_tech_knowledge_base": "FinByz website",
+	"company_website_kb": "FinByz website",
+	"web_finbyz_tech_knowledge_base": "FinByz website",
+	"finbyz_marketing_retriver": "FinByz marketing and sales",
+	"marketing_knowledge_base": "FinByz marketing and sales",
+	"finbyz_tech_ai_knowledge_base": "FinByz products and AI",
+}
 TOKEN = re.compile(r"\{\{|\}\}|\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
@@ -45,6 +55,9 @@ def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | No
 	name = name or frappe.scrub(agent)
 	system = "\n\n".join(m.content or "" for m in doc.messages if m.type == "system")
 	user = "\n\n".join(m.content or "" for m in doc.messages if m.type == "human")
+	if _schema(doc.output_schema):
+		# the AI Function enforces the schema, so the old format text has nothing left to say
+		system, user = (text.replace("{format_instructions}", "") for text in (system, user))
 	if not user.strip():
 		user = "{query}"
 	# the old engine also sent `query` as a last message when the prompt did not name it
@@ -84,9 +97,23 @@ def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | No
 		frappe.get_doc({"doctype": "AI Function", "function_name": name, "enabled": 1, **values}).insert(
 			ignore_permissions=True
 		)
+	if doc.knowledge_base:
+		_ground_on_flow_knowledge(name, doc.knowledge_base)
 	if link:
 		frappe.db.set_value("AI Agent", agent, "ai_function", name)
 	return name
+
+
+def _flow_knowledge_base(old: str | None) -> str | None:
+	title = KNOWLEDGE_BASE_MAP.get(old or "")
+	return title if title and frappe.db.exists("Flow Knowledge Base", title) else None
+
+
+def _ground_on_flow_knowledge(function: str, old: str) -> None:
+	"""The function searches the Flow knowledge base that took in the agent's old one."""
+	doc = frappe.get_doc("AI Function", function)
+	doc.set("knowledge_bases", [{"knowledge_base": _flow_knowledge_base(old)}])
+	doc.save(ignore_permissions=True)
 
 
 def convert_existing(*, dry_run: bool = False) -> dict[str, str]:
@@ -126,8 +153,8 @@ def _check_safe(doc) -> None:
 		frappe.throw(_("It uses a Gemini cache."))
 	if doc.get("thinking_level") not in (None, "", "Default"):
 		frappe.throw(_("It sets a thinking level, which AI Functions do not have."))
-	if any("{format_instructions}" in (m.content or "") for m in doc.messages):
-		frappe.throw(_("Its prompt uses format_instructions, which AI Functions do not fill."))
+	if not _schema(doc.output_schema) and any("{format_instructions}" in (m.content or "") for m in doc.messages):
+		frappe.throw(_("Its prompt uses format_instructions but it has no output schema."))
 	name = frappe.scrub(doc.name)
 	# never write over a function or prompt that something else made
 	for doctype in ("AI Function", "AI Prompt"):
@@ -167,8 +194,8 @@ def _check_one_shot(doc) -> None:
 	reasons = []
 	if doc.tools:
 		reasons.append(_("it has tools"))
-	if doc.knowledge_base:
-		reasons.append(_("it uses a knowledge base"))
+	if doc.knowledge_base and not _flow_knowledge_base(doc.knowledge_base):
+		reasons.append(_("its knowledge base {0} has no Flow knowledge base yet").format(doc.knowledge_base))
 	if doc.get("enable_memory"):
 		reasons.append(_("it keeps memory"))
 	if doc.agent_type == "Image Generation Agent":

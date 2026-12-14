@@ -276,6 +276,36 @@ class TestAgentConversion(IntegrationTestCase):
 				AgentService(doc).invoke(query="hi")
 		run.assert_not_called()
 
+	def test_knowledge_base_agent_needs_its_flow_knowledge_base(self):
+		from finbyzai.hub import agent_conversion
+
+		doc = SimpleNamespace(
+			name="hubtest kb", tools=[], knowledge_base="finbyz_tech_knowledge_base", agent_type="LangChain Chain",
+			get=lambda key: None, messages=[],
+		)
+		with patch.object(frappe.db, "exists", return_value=False):
+			with self.assertRaisesRegex(frappe.ValidationError, "has no Flow knowledge base yet"):
+				agent_conversion._check_one_shot(doc)
+		with patch.object(frappe.db, "exists", return_value=True):
+			agent_conversion._check_one_shot(doc)
+		doc.knowledge_base = "not_mapped"
+		with self.assertRaisesRegex(frappe.ValidationError, "has no Flow knowledge base yet"):
+			agent_conversion._check_one_shot(doc)
+
+	def test_format_instructions_need_a_schema(self):
+		from finbyzai.hub import agent_conversion
+
+		def agent(schema):
+			return SimpleNamespace(
+				name="hubtest fmt", tools=[], knowledge_base=None, agent_type="", output_schema=schema, llm="m",
+				get=lambda key: None, messages=[SimpleNamespace(type="system", content_type="text", content="x {format_instructions}")],
+			)
+
+		with patch.object(frappe.db, "exists", return_value=False), patch.object(agent_conversion, "_model", return_value="m"), patch("finbyzai.hub.flow_bridge.get_model", return_value={"enabled": 1, "api_key": "k", "base_url": None}):
+			with self.assertRaisesRegex(frappe.ValidationError, "no output schema"):
+				agent_conversion._check_safe(agent(None))
+			agent_conversion._check_safe(agent('{"type": "object"}'))
+
 	def test_agent_that_sends_an_image_is_refused(self):
 		from finbyzai.hub import agent_conversion
 
