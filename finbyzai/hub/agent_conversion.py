@@ -72,7 +72,10 @@ def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | No
 	_check_one_shot(doc)
 	name = name or FUNCTION_NAMES.get(agent) or frappe.scrub(agent)
 	system = "\n\n".join(m.content or "" for m in doc.messages if m.type == "system")
-	user = "\n\n".join(m.content or "" for m in doc.messages if m.type == "human")
+	user = "\n\n".join(m.content or "" for m in doc.messages if m.type == "human" and not _is_image_input(m))
+	has_image = any(_is_image_input(m) for m in doc.messages)
+	if has_image and not user.strip():
+		user = "Read the image and return the result."
 	if _schema(doc.output_schema):
 		# the AI Function enforces the schema, so the old format text has nothing left to say
 		system, user = (text.replace("{format_instructions}", "") for text in (system, user))
@@ -131,6 +134,11 @@ def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | No
 	if link:
 		frappe.db.set_value("AI Agent", agent, "ai_function", name)
 	return name
+
+
+def _is_image_input(message) -> bool:
+	"""The one image the old agents took: the caller's `image_url` input, which AI Functions pass on."""
+	return message.content_type == "image" and (message.content or "").strip() in ("image_url:{image_url}", "{image_url}")
 
 
 def _tools(doc) -> list[str]:
@@ -251,7 +259,7 @@ def _check_one_shot(doc) -> None:
 		reasons.append(_("it generates images"))
 	if any(m.type not in ("system", "human") for m in doc.messages):
 		reasons.append(_("it has messages other than system and human"))
-	if any((m.content_type or "text") != "text" for m in doc.messages):
+	if any((m.content_type or "text") != "text" and not _is_image_input(m) for m in doc.messages):
 		reasons.append(_("it sends an image, audio or file"))  # the conversion would drop it
 	if reasons:
 		frappe.throw(_("{0} is not one-shot: {1}.").format(doc.name, ", ".join(reasons)))

@@ -27,7 +27,7 @@ All 24 passed a live call on 14 Dec 2026 (test copy) and the 8 used in the last 
 | Job Skills Extractor | Hub function `job_skills_extractor` | Linked on migrate (fcbe0f3). |
 | FAQs Agent | Hub function `faq_generator` | Linked on migrate (fcbe0f3). |
 | Email Builder Copilot | AI Function `email_builder_copilot` (same as its Generator and Row Copilot) | On migrate. Its Generate Email Image tool was only named in the prompt: finbyzreach makes images from `src: "generate: ..."` after the reply. Two hint strings in finbyzreach `email_template_builder/ai.py` (lines 548 and 783) still say to use the tool; fix them in finbyzreach. |
-| Business Card Extractor | AI Function with image input | Open: AI Functions have no image input. |
+| Business Card Extractor | AI Function `business_card_extractor` | On migrate. AI Functions now send an `image_url` input (https or data:image URL) as an image. The old agent also took base64 and file-id forms; no caller was found in ai_crm, finbyzreach or finbyz, so check who calls it. |
 | Social Media Image Generation Agent | Image AI Function | Open: needs a decision on what replaces LLM records for image models. |
 
 Which KB maps where (proposed in TASK41808, please check): `finbyz_tech_knowledge_base` to "FinByz website",

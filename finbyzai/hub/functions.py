@@ -68,7 +68,7 @@ class FunctionCall:
 			return self._classify(system, user)
 		if self.fn.kind in JSON_KINDS:
 			return self._json(system, user)
-		text = self._complete([*_system(system), {"role": "user", "content": user}])
+		text = self._complete([*_system(system), self._user_message(user)])
 		return self._result(text, None)
 
 	# --- prompt -----------------------------------------------------------------
@@ -95,6 +95,19 @@ class FunctionCall:
 		passages = knowledge.retrieve(kbs, query, limit=6)
 		return "\n\n".join(f"[{i + 1}] {p.get('text') or p.get('content') or ''}" for i, p in enumerate(passages))
 
+	def _user_message(self, text: str) -> dict[str, Any]:
+		"""The user turn. An input named `image_url` (https or data:image URL) goes along as an image."""
+		url = self.inputs.get("image_url")
+		if not url:
+			return {"role": "user", "content": text}
+		url = str(url).strip()
+		if not url.startswith(("https://", "data:image/")):
+			frappe.throw(_("image_url must be an https URL or a data:image URL."), FunctionError)
+		return {
+			"role": "user",
+			"content": [{"type": "text", "text": text or "Read the image."}, {"type": "image_url", "image_url": {"url": url}}],
+		}
+
 	# --- kinds ------------------------------------------------------------------
 
 	def _json(self, system: str, user: str) -> dict[str, Any]:
@@ -102,7 +115,7 @@ class FunctionCall:
 		instructions = "Reply with one JSON object only, no other text."
 		if schema:
 			instructions += f" It must match this JSON schema:\n{json.dumps(schema)}"
-		messages = [*_system(f"{system}\n\n{instructions}".strip()), {"role": "user", "content": user}]
+		messages = [*_system(f"{system}\n\n{instructions}".strip()), self._user_message(user)]
 		text = self._complete(messages)
 		value, problem = parse_json(text, schema)
 		if problem:
@@ -126,7 +139,7 @@ class FunctionCall:
 			f"{options}\n"
 			'Reply with JSON only: {"label": "<one label>", "confidence": <0 to 1>, "reason": "<one short sentence>"}'
 		)
-		text = self._complete([*_system(f"{system}\n\n{instructions}".strip()), {"role": "user", "content": user}])
+		text = self._complete([*_system(f"{system}\n\n{instructions}".strip()), self._user_message(user)])
 		value, problem = parse_json(text, None)
 		label = str(value.get("label") or "").strip() if isinstance(value, dict) and not problem else ""
 		confidence = flt(value.get("confidence")) if isinstance(value, dict) and not problem else 0.0

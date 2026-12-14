@@ -383,10 +383,26 @@ class TestAgentConversion(IntegrationTestCase):
 
 		doc = SimpleNamespace(
 			name="hubtest image", tools=[], knowledge_base=None, agent_type="LangChain Chain", get=lambda key: None,
-			messages=[SimpleNamespace(type="human", content_type="image", content="{image_url}")],
+			messages=[SimpleNamespace(type="human", content_type="image", content="file-id:abc")],
 		)
 		with self.assertRaisesRegex(frappe.ValidationError, "image, audio or file"):
 			agent_conversion._check_one_shot(doc)
+		doc.messages = [SimpleNamespace(type="human", content_type="image", content="image_url:{image_url}\n")]
+		agent_conversion._check_one_shot(doc)  # the caller's image_url input is passed on by the function
+
+	def test_a_function_sends_image_url_as_an_image(self):
+		from finbyzai.hub.functions import FunctionCall, FunctionError
+
+		run = FunctionCall.__new__(FunctionCall)
+		run.inputs = {}
+		self.assertEqual(run._user_message("hi"), {"role": "user", "content": "hi"})
+		run.inputs = {"image_url": "https://example.com/card.jpg"}
+		parts = run._user_message("")["content"]
+		self.assertEqual(parts[1], {"type": "image_url", "image_url": {"url": "https://example.com/card.jpg"}})
+		self.assertEqual(parts[0]["text"], "Read the image.")
+		run.inputs = {"image_url": "http://example.com/card.jpg"}
+		with self.assertRaises(FunctionError):
+			run._user_message("hi")
 
 
 class TestModelCredentials(IntegrationTestCase):
