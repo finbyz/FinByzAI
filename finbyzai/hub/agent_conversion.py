@@ -22,6 +22,14 @@ from finbyzai.hub import flow_bridge
 from finbyzai.hub.prompts import publish_text
 
 # read left to right, as Python's str.format does: escaped braces or a placeholder
+# The old URL tools. An agent that has only these, and runs a few steps at most, used them to
+# read one page, so a function reads it first (hub page-text handlers, finbyz.tech hosts only).
+URL_TOOLS = ("Extract main content from url", "Extract content from url")
+MAX_STEPS_FOR_PAGE_READ = 3
+# The hub ships functions for these two agents (builtin_functions.py): link them, never convert.
+BUILTIN_FUNCTIONS = {"Job Skills Extractor": "job_skills_extractor", "FAQs Agent": "faq_generator"}
+# "FAQ Generator" would take the name of the hub's faq_generator function.
+FUNCTION_NAMES = {"FAQ Generator": "faq_generator_with_knowledge"}
 CONVERTED_TIMEOUT = 180  # seconds; the old engine had no short limit
 # Old FinByzAI Knowledge Base to the Flow knowledge base that took it in (names proposed in
 # TASK41808). An agent with a knowledge base converts only when that Flow base exists.
@@ -52,7 +60,7 @@ def convert_many(plan: dict[str, str], *, link: bool = False) -> dict[str, str]:
 def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | None = None) -> str:
 	doc = frappe.get_doc("AI Agent", agent)
 	_check_one_shot(doc)
-	name = name or frappe.scrub(agent)
+	name = name or FUNCTION_NAMES.get(agent) or frappe.scrub(agent)
 	system = "\n\n".join(m.content or "" for m in doc.messages if m.type == "system")
 	user = "\n\n".join(m.content or "" for m in doc.messages if m.type == "human")
 	if _schema(doc.output_schema):
@@ -62,6 +70,16 @@ def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | No
 		user = "{query}"
 	# the old engine also sent `query` as a last message when the prompt did not name it
 	add_query = "{query}" not in system + user
+	reads_page = _reads_page_only(doc)
+	prepare_inputs = None
+	if reads_page:
+		# a prompt that has {content} gets it filled from the page URL when empty; any other
+		# prompt gets the page text appended
+		if "{content}" in system + user:
+			prepare_inputs = "finbyzai.hub.builtin_functions.add_page_content"
+		else:
+			user += "\n\nPage text:\n{page_text}"
+			prepare_inputs = "finbyzai.hub.builtin_functions.add_page_text"
 	system, user = to_jinja(system), to_jinja(user)
 	if add_query:
 		user += "{% if query %}\n\n{{ query }}{% endif %}"
@@ -88,6 +106,7 @@ def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | No
 		"temperature": doc.temperature,
 		"max_tokens": doc.max_tokens or None,
 		"description": _("Converted from AI Agent {0}").format(agent),
+		"prepare_inputs": prepare_inputs,
 	}
 	if frappe.db.exists("AI Function", name):
 		function = frappe.get_doc("AI Function", name)
@@ -102,6 +121,11 @@ def convert_agent(agent: str, *, engine: str, link: bool = False, name: str | No
 	if link:
 		frappe.db.set_value("AI Agent", agent, "ai_function", name)
 	return name
+
+
+def _reads_page_only(doc) -> bool:
+	tools = [row.tool for row in doc.tools or []]
+	return bool(tools) and all(tool in URL_TOOLS for tool in tools) and (doc.max_iterations or 0) <= MAX_STEPS_FOR_PAGE_READ
 
 
 def _flow_knowledge_base(old: str | None) -> str | None:
@@ -129,7 +153,7 @@ def convert_existing(*, dry_run: bool = False) -> dict[str, str]:
 	filters = {"disabled": 0, "ai_function": ("is", "not set"), "flow_agent": ("is", "not set")}
 	report = {}
 	for agent in frappe.get_all("AI Agent", filters=filters, pluck="name", order_by="name"):
-		if agent in own:
+		if agent in own or agent in BUILTIN_FUNCTIONS:
 			continue
 		frappe.db.savepoint("finbyzai_convert")
 		try:
@@ -155,7 +179,7 @@ def _check_safe(doc) -> None:
 		frappe.throw(_("It sets a thinking level, which AI Functions do not have."))
 	if not _schema(doc.output_schema) and any("{format_instructions}" in (m.content or "") for m in doc.messages):
 		frappe.throw(_("Its prompt uses format_instructions but it has no output schema."))
-	name = frappe.scrub(doc.name)
+	name = FUNCTION_NAMES.get(doc.name) or frappe.scrub(doc.name)
 	# never write over a function or prompt that something else made
 	for doctype in ("AI Function", "AI Prompt"):
 		if frappe.db.exists(doctype, name):
@@ -171,7 +195,12 @@ def relink_converted() -> list[str]:
 	with the converter's name and its "Converted from" note is linked. Returns the agents linked."""
 	linked = []
 	for agent in frappe.get_all("AI Agent", filters={"ai_function": ("is", "not set"), "flow_agent": ("is", "not set")}, pluck="name"):
-		name = frappe.scrub(agent)
+		if function := BUILTIN_FUNCTIONS.get(agent):
+			if frappe.db.exists("AI Function", function):
+				frappe.db.set_value("AI Agent", agent, "ai_function", function, update_modified=False)
+				linked.append(agent)
+			continue
+		name = FUNCTION_NAMES.get(agent) or frappe.scrub(agent)
 		description = frappe.db.get_value("AI Function", name, "description")
 		if description in (f"Converted from AI Agent {agent}", _("Converted from AI Agent {0}").format(agent)):
 			frappe.db.set_value("AI Agent", agent, "ai_function", name, update_modified=False)
@@ -192,7 +221,7 @@ def to_jinja(template: str) -> str:
 
 def _check_one_shot(doc) -> None:
 	reasons = []
-	if doc.tools:
+	if doc.tools and not _reads_page_only(doc):
 		reasons.append(_("it has tools"))
 	if doc.knowledge_base and not _flow_knowledge_base(doc.knowledge_base):
 		reasons.append(_("its knowledge base {0} has no Flow knowledge base yet").format(doc.knowledge_base))

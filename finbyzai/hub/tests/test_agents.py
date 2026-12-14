@@ -260,9 +260,11 @@ class TestAgentConversion(IntegrationTestCase):
 	def test_agent_with_tools_is_refused(self):
 		from finbyzai.hub import agent_conversion
 
-		agent = frappe.db.get_value("AI Agent Tool", {"parenttype": "AI Agent"}, "parent")
+		agent = frappe.db.get_value(
+			"AI Agent Tool", {"parenttype": "AI Agent", "tool": ("not in", agent_conversion.URL_TOOLS)}, "parent"
+		)
 		if not agent:
-			self.skipTest("no AI Agent with tools")
+			self.skipTest("no AI Agent with tools other than the URL readers")
 		with self.assertRaises(frappe.ValidationError):
 			agent_conversion.convert_agent(agent, engine="x")
 
@@ -305,6 +307,46 @@ class TestAgentConversion(IntegrationTestCase):
 			with self.assertRaisesRegex(frappe.ValidationError, "no output schema"):
 				agent_conversion._check_safe(agent(None))
 			agent_conversion._check_safe(agent('{"type": "object"}'))
+
+	def test_agent_that_only_reads_a_page_is_converted_but_not_a_researcher(self):
+		from finbyzai.hub import agent_conversion
+		from finbyzai.hub.registry import allowed_prepare_inputs
+
+		def agent(tools, steps):
+			return SimpleNamespace(
+				name="hubtest page", tools=[SimpleNamespace(tool=t) for t in tools], knowledge_base=None, agent_type="",
+				max_iterations=steps, get=lambda key: None, messages=[],
+			)
+
+		agent_conversion._check_one_shot(agent(["Extract main content from url"], 3))
+		for refused in (agent(["Extract main content from url"], 25), agent(["Create CRM Lead"], 3), agent(["Extract main content from url", "Create CRM Lead"], 3)):
+			with self.assertRaisesRegex(frappe.ValidationError, "it has tools"):
+				agent_conversion._check_one_shot(refused)
+		self.assertIn("finbyzai.hub.builtin_functions.add_page_content", allowed_prepare_inputs())
+
+	def test_page_content_is_read_only_when_content_is_empty(self):
+		from finbyzai.hub import builtin_functions
+
+		with patch.object(builtin_functions, "page_text", return_value="page body") as read:
+			self.assertEqual(builtin_functions.add_page_content({"page_url": "https://finbyz.tech/x"})["content"], "page body")
+			self.assertEqual(builtin_functions.add_page_content({"page_url": "https://finbyz.tech/x", "content": "given"})["content"], "given")
+			self.assertNotIn("content", builtin_functions.add_page_content({}))
+		read.assert_called_once()
+
+	def test_a_function_may_name_only_listed_prepare_handlers(self):
+		doc = frappe.new_doc("AI Function")
+		doc.update({"function_name": "hubtest handler", "kind": "Text", "prepare_inputs": "os.system"})
+		with self.assertRaisesRegex(frappe.ValidationError, "may only name a handler"):
+			doc._validate_prepare_inputs()
+		doc.prepare_inputs = "finbyzai.hub.builtin_functions.add_page_content"
+		doc._validate_prepare_inputs()
+
+	def test_builtin_agents_are_linked_and_the_faq_generator_gets_its_own_name(self):
+		from finbyzai.hub import agent_conversion
+
+		self.assertEqual(agent_conversion.BUILTIN_FUNCTIONS["FAQs Agent"], "faq_generator")
+		self.assertNotEqual(agent_conversion.FUNCTION_NAMES["FAQ Generator"], "faq_generator")
+		self.assertNotIn("FAQ Generator", agent_conversion.BUILTIN_FUNCTIONS)
 
 	def test_agent_that_sends_an_image_is_refused(self):
 		from finbyzai.hub import agent_conversion

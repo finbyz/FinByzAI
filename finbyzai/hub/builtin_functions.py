@@ -264,6 +264,16 @@ def add_page_text(inputs: dict[str, Any]) -> dict[str, Any]:
 	return inputs
 
 
+def add_page_content(inputs: dict[str, Any]) -> dict[str, Any]:
+	"""Converted agents whose prompt has {content} and a page URL: the old agent read the page
+	with its URL tool when content was empty. Same host allow-list as `page_text`."""
+	if inputs.get("content"):
+		return inputs
+	if url := inputs.get("page_url") or inputs.get("url"):
+		inputs["content"] = page_text(url)
+	return inputs
+
+
 def page_text(url: str) -> str:
 	import requests
 	from bs4 import BeautifulSoup
