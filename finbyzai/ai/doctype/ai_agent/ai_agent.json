@@ -44,7 +44,7 @@
   },
   {
    "default": "0",
-   "description": "A disabled agent does not run. Used to retire agents that nothing uses (TASK41809).",
+   "description": "A disabled agent does not run. Use it to retire an agent that nothing uses.",
    "fieldname": "disabled",
    "fieldtype": "Check",
    "in_list_view": 1,
@@ -72,7 +72,7 @@
    "options": "LLM"
   },
   {
-   "description": "When set, invoking this agent runs the hub AI Function instead (one-shot agents moved to the hub).",
+   "description": "When set, running this agent runs this AI Function instead.",
    "fieldname": "ai_function",
    "fieldtype": "Link",
    "label": "Runs as AI Function",
@@ -207,7 +207,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-04 12:00:00.000000",
+ "modified": "2026-12-14 05:23:15.265790",
  "modified_by": "Administrator",
  "module": "AI",
  "name": "AI Agent",

@@ -40,8 +40,7 @@
   },
   {
    "fieldname": "column_break_1",
-   "fieldtype": "Column Break",
-   "label": "Column Break 1"
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "passed",
@@ -78,7 +77,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 05:25:21.549841",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "Knowledge Test Run",
@@ -98,5 +97,6 @@
  "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
- "track_changes": 0
+ "track_changes": 0,
+ "description": "One run of the Knowledge Tests for a knowledge base or an agent, with its pass rate."
 }

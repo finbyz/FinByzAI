@@ -21,7 +21,8 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Knowledge Base",
-   "options": "Flow Knowledge Base"
+   "options": "Flow Knowledge Base",
+   "description": "The knowledge base the question is answered from"
   },
   {
    "description": "Use the agent's knowledge bases instead of one base",
@@ -36,18 +37,19 @@
    "fieldtype": "Small Text",
    "in_list_view": 1,
    "label": "Question",
-   "reqd": 1
+   "reqd": 1,
+   "description": "Ask it the way a customer would"
   },
   {
    "fieldname": "column_break_1",
-   "fieldtype": "Column Break",
-   "label": "Column Break 1"
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "must_refuse",
    "fieldtype": "Check",
    "in_list_view": 1,
-   "label": "Must Say It Does Not Know"
+   "label": "Must Say It Does Not Know",
+   "description": "Tick when the answer is not in the knowledge base, so a correct answer says it does not know"
   },
   {
    "description": "One fact per line. The answer must contain each.",
@@ -66,7 +68,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 05:25:21.549841",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "Knowledge Test",
@@ -95,5 +97,6 @@
  "sort_order": "DESC",
  "states": [],
  "title_field": "question",
- "track_changes": 0
+ "track_changes": 0,
+ "description": "A test question for a knowledge base or an agent. Run the tests from Studio, Knowledge, to see how often the answers are right."
 }

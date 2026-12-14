@@ -46,8 +46,7 @@
   },
   {
    "fieldname": "column_break_1",
-   "fieldtype": "Column Break",
-   "label": "Column Break 1"
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "published_by",
@@ -81,8 +80,7 @@
    "options": "Jinja"
   },
   {
-   " such as {{ description }}.": 1,
-   "description": "Jinja. Inputs are variables",
+   "description": "Jinja. Inputs are variables, such as {{ description }}.",
    "fieldname": "user_template",
    "fieldtype": "Code",
    "label": "User Template",
@@ -93,7 +91,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 05:25:21.549841",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "AI Prompt Version",

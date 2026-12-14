@@ -13,8 +13,7 @@
  ],
  "fields": [
   {
-   " every hub AI call and agent run is refused.": 1,
-   "description": "When on",
+   "description": "When on, every hub AI call and agent run is refused.",
    "fieldname": "kill_switch",
    "fieldtype": "Check",
    "label": "Stop All Hub AI Calls"
@@ -42,7 +41,7 @@
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 05:23:15.265790",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "FinByzAI Hub Settings",

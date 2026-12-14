@@ -69,8 +69,7 @@
   },
   {
    "fieldname": "column_break_1",
-   "fieldtype": "Column Break",
-   "label": "Column Break 1"
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "model",
@@ -111,9 +110,7 @@
    "label": "Output"
   },
   {
-   "'Extract'": 1,
-   "'Score'].includes(doc.kind)": 1,
-   "depends_on": "eval:['JSON'",
+   "depends_on": "eval:['JSON', 'Extract', 'Score'].includes(doc.kind)",
    "fieldname": "output_schema",
    "fieldtype": "Code",
    "label": "Output JSON Schema",
@@ -127,19 +124,15 @@
    "label": "Allowed Labels"
   },
   {
-   "'Extract'": 1,
-   "'JSON'].includes(doc.kind)": 1,
-   "'Score'": 1,
    "default": "0.7",
-   "depends_on": "eval:['Classify'",
+   "depends_on": "eval:['Classify', 'Extract', 'JSON', 'Score'].includes(doc.kind)",
    "fieldname": "confidence_threshold",
    "fieldtype": "Float",
    "label": "Confidence Threshold"
   },
   {
    "fieldname": "column_break_2",
-   "fieldtype": "Column Break",
-   "label": "Column Break 2"
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "temperature",
@@ -176,7 +169,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 20:00:00.000000",
+ "modified": "2026-12-14 05:25:21.549841",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "AI Function",

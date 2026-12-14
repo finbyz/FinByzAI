@@ -25,8 +25,7 @@
    "reqd": 1
   },
   {
-   " or leave empty and use the folder": 1,
-   "description": "A zip of documents",
+   "description": "A zip of documents, or leave empty and use the folder",
    "fieldname": "zip_file",
    "fieldtype": "Attach",
    "label": "Zip File"
@@ -40,8 +39,7 @@
   },
   {
    "fieldname": "column_break_1",
-   "fieldtype": "Column Break",
-   "label": "Column Break 1"
+   "fieldtype": "Column Break"
   },
   {
    "default": "Draft",
@@ -75,7 +73,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 05:25:21.549841",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "Knowledge Bulk Import",

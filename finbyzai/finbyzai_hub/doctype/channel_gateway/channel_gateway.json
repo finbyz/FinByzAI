@@ -57,11 +57,9 @@
   },
   {
    "fieldname": "column_break_1",
-   "fieldtype": "Column Break",
-   "label": "Column Break 1"
+   "fieldtype": "Column Break"
   },
   {
-   " never as Administrator.": 1,
    "description": "AI answers and workflows run as this user, never as Administrator.",
    "fieldname": "run_as",
    "fieldtype": "Link",
@@ -98,10 +96,6 @@
    "label": "Open To"
   },
   {
-   "Fri": 1,
-   "Thu": 1,
-   "Tue": 1,
-   "Wed": 1,
    "default": "Mon,Tue,Wed,Thu,Fri",
    "fieldname": "working_days",
    "fieldtype": "Small Text",
@@ -109,8 +103,7 @@
   },
   {
    "fieldname": "column_break_2",
-   "fieldtype": "Column Break",
-   "label": "Column Break 2"
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "holiday_list",
@@ -187,7 +180,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 05:25:21.549841",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "Channel Gateway",

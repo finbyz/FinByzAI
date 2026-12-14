@@ -42,23 +42,20 @@
    "reqd": 1
   },
   {
-   " such as /erpnext/*. Empty includes every page.": 1,
-   "description": "One path pattern per line",
+   "description": "One path pattern per line, such as /erpnext/*. Empty includes every page.",
    "fieldname": "include_patterns",
    "fieldtype": "Small Text",
    "label": "Include Paths"
   },
   {
-   " such as /blog/tag/*.": 1,
-   "description": "One path pattern per line",
+   "description": "One path pattern per line, such as /blog/tag/*.",
    "fieldname": "exclude_patterns",
    "fieldtype": "Small Text",
    "label": "Exclude Paths"
   },
   {
    "fieldname": "column_break_1",
-   "fieldtype": "Column Break",
-   "label": "Column Break 1"
+   "fieldtype": "Column Break"
   },
   {
    "default": "Not Synced",
@@ -92,7 +89,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 05:25:21.549841",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "Knowledge Sitemap",
