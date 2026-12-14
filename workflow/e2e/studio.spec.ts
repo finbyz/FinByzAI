@@ -17,6 +17,20 @@ async function mockHub(page: Page) {
         saved.push(JSON.parse(route.request().postData() ?? '{}'))
         return route.fulfill(ok({ name: 'New-1', title: 'Helper', description: '', enabled: 1, locked: false, app: null, model: null, max_iterations: 10, token_budget: 0, instructions: '', public: 0, skills: [], knowledge_bases: [], tools: [], profile: { grounding_mode: 'Off' }, budget: null, automations: [], can_write: true }))
       }
+      case 'list_automations':
+        return route.fulfill(ok([]))
+      case 'automation_options':
+        return route.fulfill(ok({ agents: [{ name: 'Support', title: 'Support' }], functions: [], automations: [], users: [{ name: 'bot@example.com', full_name: 'Service Bot' }] }))
+      case 'save_automation': {
+        const body = new URLSearchParams(route.request().postData() ?? '')
+        saved.push(JSON.parse(body.get('values') ?? '{}'))
+        return route.fulfill(ok({ name: 'AUTO-1', title: 'Greet new leads', enabled: 0, status: 'Draft', last_error: null }))
+      }
+      case 'monitor_runs':
+        return route.fulfill(ok({ rows: [
+          { kind: 'flow', name: 'RUN-1', title: 'Support', status: 'Completed', user: 'bot@example.com', when: '2026-12-14 10:00:00', record: 'LEAD-1', cost: 0.0123 },
+          { kind: 'function', name: 'CALL-1', title: 'faq_generator', status: 'Failed', user: 'bot@example.com', when: '2026-12-14 09:00:00', record: null, cost: null },
+        ], has_more: false }))
       default:
         return route.fulfill(ok([]))
     }
@@ -54,4 +68,40 @@ test('Ctrl K opens search and the old workflow address redirects', async ({ page
   await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible()
   await page.getByPlaceholder(/Search agents/).fill('Agents')
   await expect(page.getByRole('dialog').getByRole('link', { name: /Agents/ })).toBeVisible()
+})
+
+test('Create an automation and open it', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+  const saved = await mockHub(page)
+
+  await page.goto('/ai/automations')
+  await expect(page.getByRole('heading', { name: 'Automations' })).toBeVisible()
+  await expect(page.getByText(/No automations yet/)).toBeVisible()
+
+  await page.getByRole('link', { name: 'New automation' }).click()
+  await expect(page).toHaveURL(/\/ai\/automations\/new$/)
+  await page.getByLabel('Title').fill('Greet new leads')
+  await page.getByLabel('Record type').fill('Lead')
+  await page.getByLabel('Run as').selectOption('bot@example.com')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page).toHaveURL(/\/ai\/automations\/AUTO-1$/)
+  expect(saved[0]).toMatchObject({ title: 'Greet new leads', primary_doctype: 'Lead', run_as: 'bot@example.com' })
+  expect(errors.filter((text) => !text.includes('Failed to load resource'))).toEqual([])
+})
+
+test('The runs page lists agent runs and AI Function calls with filters', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+  await mockHub(page)
+
+  await page.goto('/ai/runs')
+  await expect(page.getByRole('heading', { name: 'Runs' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Support' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'faq_generator' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Agent', exact: true })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'AI Function', exact: true })).toBeVisible()
+  await page.getByLabel('Kind').selectOption('function')
+  await expect(page.getByLabel('Kind')).toHaveValue('function')
+  expect(errors.filter((text) => !text.includes('Failed to load resource'))).toEqual([])
 })
