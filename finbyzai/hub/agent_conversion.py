@@ -28,6 +28,13 @@ URL_TOOLS = ("Extract main content from url", "Extract content from url")
 MAX_STEPS_FOR_PAGE_READ = 3
 # The hub ships functions for these two agents (builtin_functions.py): link them, never convert.
 BUILTIN_FUNCTIONS = {"Job Skills Extractor": "job_skills_extractor", "FAQs Agent": "faq_generator"}
+# Old agents that became Flow agents in their owner app. Finbyz Bot is not listed: the website
+# bot moves with chatforge onto the public API and widget (docs/hub/chatforge-migration.md).
+FLOW_AGENTS = {
+	"Chat Agent": "ai_crm/chat_agent",
+	"Person Research": "ai_crm/person_research",
+	"Related Links Finder Agent": "finbyzweb/related_links_finder",
+}
 # "FAQ Generator" would take the name of the hub's faq_generator function.
 FUNCTION_NAMES = {"FAQ Generator": "faq_generator_with_knowledge"}
 CONVERTED_TIMEOUT = 180  # seconds; the old engine had no short limit
@@ -153,7 +160,7 @@ def convert_existing(*, dry_run: bool = False) -> dict[str, str]:
 	filters = {"disabled": 0, "ai_function": ("is", "not set"), "flow_agent": ("is", "not set")}
 	report = {}
 	for agent in frappe.get_all("AI Agent", filters=filters, pluck="name", order_by="name"):
-		if agent in own or agent in BUILTIN_FUNCTIONS:
+		if agent in own or agent in BUILTIN_FUNCTIONS or agent in FLOW_AGENTS:
 			continue
 		frappe.db.savepoint("finbyzai_convert")
 		try:
@@ -195,6 +202,11 @@ def relink_converted() -> list[str]:
 	with the converter's name and its "Converted from" note is linked. Returns the agents linked."""
 	linked = []
 	for agent in frappe.get_all("AI Agent", filters={"ai_function": ("is", "not set"), "flow_agent": ("is", "not set")}, pluck="name"):
+		if flow_agent := FLOW_AGENTS.get(agent):
+			if frappe.db.exists("Flow Agent", flow_agent):
+				frappe.db.set_value("AI Agent", agent, "flow_agent", flow_agent, update_modified=False)
+				linked.append(agent)
+			continue
 		if function := BUILTIN_FUNCTIONS.get(agent):
 			if frappe.db.exists("AI Function", function):
 				frappe.db.set_value("AI Agent", agent, "ai_function", function, update_modified=False)

@@ -348,6 +348,22 @@ class TestAgentConversion(IntegrationTestCase):
 		self.assertNotEqual(agent_conversion.FUNCTION_NAMES["FAQ Generator"], "faq_generator")
 		self.assertNotIn("FAQ Generator", agent_conversion.BUILTIN_FUNCTIONS)
 
+	def test_agents_on_flow_are_linked_when_their_flow_agent_exists(self):
+		from finbyzai.hub import agent_conversion
+
+		self.assertNotIn("Finbyz Bot - AI Agent", agent_conversion.FLOW_AGENTS)
+		agent = "hubtest flow link"
+		with (
+			patch.dict(agent_conversion.FLOW_AGENTS, {agent: "x/y"}),
+			patch.object(frappe, "get_all", return_value=[agent]),
+			patch.object(frappe.db, "set_value") as set_value,
+		):
+			with patch.object(frappe.db, "exists", return_value=False):
+				self.assertEqual(agent_conversion.relink_converted(), [])
+			with patch.object(frappe.db, "exists", return_value=True):
+				self.assertEqual(agent_conversion.relink_converted(), [agent])
+		set_value.assert_called_once_with("AI Agent", agent, "flow_agent", "x/y", update_modified=False)
+
 	def test_agent_that_sends_an_image_is_refused(self):
 		from finbyzai.hub import agent_conversion
 
