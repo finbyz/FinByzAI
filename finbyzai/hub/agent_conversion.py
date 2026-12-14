@@ -29,8 +29,13 @@ MAX_STEPS_FOR_PAGE_READ = 3
 # A tool the prompt only mentions. The Email Builder Copilot asks for an image as `src: "generate: ..."`
 # and finbyzreach makes it afterwards (email_template_builder/ai.py), so the function loses nothing.
 UNUSED_TOOLS = {"Email Builder Copilot": ("Generate Email Image",)}
-# The hub ships functions for these two agents (builtin_functions.py): link them, never convert.
-BUILTIN_FUNCTIONS = {"Job Skills Extractor": "job_skills_extractor", "FAQs Agent": "faq_generator"}
+# Agents with a function the hub or an app ships: link them, never convert.
+BUILTIN_FUNCTIONS = {
+	"Job Skills Extractor": "job_skills_extractor",
+	"FAQs Agent": "faq_generator",
+	# declared by ai_crm (finbyzai_functions hook), linked when that app is installed
+	"Social Media Image Generation Agent": "social_media_image",
+}
 # Old agents that became Flow agents in their owner app. Finbyz Bot is not listed: the website
 # bot moves with chatforge onto the public API and widget (docs/hub/chatforge-migration.md).
 FLOW_AGENTS = {
