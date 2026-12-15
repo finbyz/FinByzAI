@@ -393,7 +393,7 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 		template_type = str(content.get("email_type") or "").strip()
 		configured_type = str(config.get("subscription_topic") or "").strip()
 		if template_type and configured_type and template_type != configured_type:
-			raise AutomationError(_("The workflow email type must match its Email Template."))
+			raise AutomationError(_("This email is of type {0}, but the step sends it as {1}. Choose {0} as the email type of the step, or pick another email.").format(template_type, configured_type))
 		subscription_topic = template_type or configured_type
 		policy = email_policy(subscription_topic)
 		suppression_reason = _reach_recipient_exclusion(

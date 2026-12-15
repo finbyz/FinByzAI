@@ -865,6 +865,21 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		ledger.save.assert_called_once_with(ignore_permissions=True)
 
 
+class TestWorkflowEmailTypeMessage(IntegrationTestCase):
+	"""WF-30: a mismatch between the e-mail's type and the step's type names both types."""
+
+	def test_mismatch_names_both_types(self):
+		run = SimpleNamespace(record_doctype="Lead", record_name="LEAD-1")
+		config = {"content_mode": "template", "email_template": "Lead welcome", "subscription_topic": "Transactional",
+			"recipient": {"kind": "literal", "value": "person@example.com"}}
+		content = {"subject": "Hi", "message": "<p>Hi</p>", "email_template": "Lead welcome", "email_type": "Stammtisch Newsletter", "content_hash": "x"}
+		with patch("finbyzai.workflow_builder.external.external_actions_enabled", return_value=True), \
+			patch("finbyzai.workflow_builder.external.resolve_email_content", return_value=content), \
+			patch("finbyzreach.consent.policy_ready", return_value=True):
+			with self.assertRaisesRegex(AutomationError, "Stammtisch Newsletter.*Transactional"):
+				queue_email(run, config, record={}, outputs={})
+
+
 class TestWorkflowEmailSender(IntegrationTestCase):
 	"""WF-30: the sender name set on the step is not dropped when no address is set."""
 
