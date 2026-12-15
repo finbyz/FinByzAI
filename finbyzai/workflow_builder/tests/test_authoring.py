@@ -19,6 +19,7 @@ from finbyzai.workflow_builder.authoring import (
 	publish_workflow,
 	save_workflow_draft,
 	set_workflow_folder,
+	rename_workflow_record,
 	validate_bindings,
 	validate_published_version,
 	validate_settings,
@@ -112,6 +113,17 @@ class TestAutomationAuthoring(IntegrationTestCase):
 		self.assertIn(created["workflow"], {row.name for row in rows})
 		with self.assertRaisesRegex(AutomationError, "dot path"):
 			set_workflow_folder(created["workflow"], "../Unsafe")
+
+	def test_workflow_can_be_renamed_without_changing_its_id(self):
+		created = create_workflow_record("Rename contract", "Lead")
+		result = rename_workflow_record(created["workflow"], "  Qualified   leads  ")
+		self.assertEqual(result, {"workflow_id": created["workflow"], "title": "Qualified leads"})
+		self.assertEqual(frappe.db.get_value("Automation Workflow", created["workflow"], "title"), "Qualified leads")
+		self.assertTrue(frappe.db.exists("Automation Audit Event", {"workflow": created["workflow"], "event_type": "WORKFLOW_RENAMED"}))
+		with self.assertRaises(frappe.ValidationError):
+			rename_workflow_record(created["workflow"], "   ")
+		with self.assertRaises(frappe.ValidationError):
+			rename_workflow_record(created["workflow"], "x" * 141)
 
 	def test_workflow_folder_tree_preserves_paths_and_guards_deletion(self):
 		root = f"Folder test {frappe.generate_hash(length=8)}"

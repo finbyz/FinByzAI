@@ -19,8 +19,25 @@ frappe.pages["automation-workflow-designer"].on_page_load = function (wrapper) {
         });
     });
     wrapper.workflow_designer = {page, frame};
+    // The builder tells this page when the workflow is renamed, so the title and breadcrumb follow.
+    window.addEventListener("message", event => {
+        const designer = wrapper.workflow_designer;
+        if (event.origin !== window.location.origin || event.data?.type !== "workflow-renamed") return;
+        if (event.data.workflow !== designer.name) return;
+        show_workflow_title(designer, event.data.title);
+    });
     page.set_secondary_action(__("Close"), () => frappe.set_route(wrapper.workflow_designer.listHref || "/desk/automation-workflow"));
 };
+
+// The page shows the workflow's name. Its AWF id stays in the tooltip and the address.
+function show_workflow_title(designer, title) {
+    const label = title || designer.name;
+    designer.page.set_title(label);
+    designer.page.set_breadcrumbs([
+        {label: __("Workflows"), href: designer.listHref},
+        {label, title: designer.name},
+    ]);
+}
 
 // Back links open the list inside the sidebar the designer was launched from.
 function workflowListInSidebar(sidebar) {
@@ -34,12 +51,11 @@ frappe.pages["automation-workflow-designer"].on_page_show = function (wrapper) {
     if (!name) return frappe.set_route("List", "Automation Workflow");
     if (sidebar && frappe.boot?.module_sidebars?.[sidebar]) frappe.app?.sidebar?.select_shell(sidebar);
     const designer = wrapper.workflow_designer;
-    designer.page.set_title(name);
     designer.listHref = workflowListInSidebar(sidebar);
-    designer.page.set_breadcrumbs([
-        {label: __("Workflows"), href: designer.listHref},
-        {label: name, title: name},
-    ]);
+    show_workflow_title(designer, name);
+    frappe.db.get_value("Automation Workflow", name, "title").then(({message}) => {
+        if (message?.title && frappe.get_route()[1] === name) show_workflow_title({...designer, name}, message.title);
+    });
     if (designer.name === name) return;
     const open = () => {
         designer.name = name;

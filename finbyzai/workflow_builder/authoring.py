@@ -971,6 +971,23 @@ def set_workflow_folder(workflow_name: str, folder: str | None) -> dict:
 	return {"workflow_id": workflow.name, "folder": value}
 
 
+def rename_workflow_record(workflow_name: str, title: str | None) -> dict:
+	"""Change the display name of a workflow. The AWF id never changes."""
+	value = " ".join(str(title or "").split())
+	if not value:
+		frappe.throw(_("Enter a workflow name"))
+	if len(value) > 140:
+		frappe.throw(_("The workflow name can have at most 140 characters"))
+	workflow = _workflow(workflow_name, "write", for_update=True)
+	previous = workflow.title
+	if previous == value:
+		return {"workflow_id": workflow.name, "title": value}
+	workflow.title = value
+	workflow.save()
+	create_audit(workflow.name, "WORKFLOW_RENAMED", {"from": previous, "to": value})
+	return {"workflow_id": workflow.name, "title": value}
+
+
 def _delete_workflow_history(workflow) -> dict[str, int]:
 	"""Delete one disabled workflow and every record that owns its runtime state."""
 	workflow_name = workflow.name

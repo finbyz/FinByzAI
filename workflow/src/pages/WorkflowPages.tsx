@@ -1,5 +1,6 @@
 /* oxlint-disable react/only-export-components -- route components and their shared presentation helpers are colocated */
 import { formatServerDate } from '../lib/dates'
+import { EditableTitle } from '../components/EditableTitle'
 import {
   Activity,
   AlertTriangle,
@@ -992,7 +993,24 @@ function EditorHeader() {
 	const editor = useWorkflowEditor()
   const actions = useWorkflowActions()
   const canPublish = hasRole('Automation Publisher')
+  const canOperate = hasRole('Automation Operator', 'Automation Publisher')
   const publication = doc.publication
+  const [resuming, setResuming] = useState(false)
+  const [resumeError, setResumeError] = useState('')
+  // A paused workflow whose draft has no changes has nothing to publish, so it is resumed from here.
+  const pausedWithoutChanges = doc.status === 'PAUSED' && publication.has_published_version && !publication.has_unpublished_changes
+  const resume = async () => {
+    setResuming(true)
+    setResumeError('')
+    try {
+      await call('set_state', mutationEnvelope(doc.workflowId, { status: 'ACTIVE' }), true)
+      await actions.reload()
+    } catch (reason) {
+      setResumeError(reason instanceof Error ? reason.message : 'Unable to resume this workflow')
+    } finally {
+      setResuming(false)
+    }
+  }
   const triggerType = doc.graph?.nodes.find((node) => node.id === doc.graph?.start_node_id)?.type
   const publishedAndCurrent = publication.has_published_version && !publication.has_unpublished_changes && publication.state !== 'READY_TO_ACTIVATE'
   const publishLabel = publication.has_published_version
@@ -1007,7 +1025,7 @@ function EditorHeader() {
           <ProductBrand subtitle="Visual editor" />
           <span className="hidden h-7 w-px bg-[var(--border-color)] sm:block" />
           <Link to="/" className="icon-button hidden sm:grid" aria-label="Back to workflows"><ArrowLeft size={16} /></Link>
-          <div className="min-w-0" title={doc.workflowId}><div className="flex items-center gap-2"><h1 className="text-heading truncate text-[13px] font-bold">{doc.title}</h1>{(!publication.has_published_version || doc.status !== 'ACTIVE') && <Status value={doc.status} />}{publication.has_published_version && <span className="status-pill border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-300">Published v{publication.latest_version_no}</span>}{publication.has_unpublished_changes && publication.has_published_version && <span className="status-pill border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-500/10 dark:text-amber-300">Draft changes</span>}</div><p className="text-light mt-0.5 truncate text-[9px]">{doc.graph?.primary_doctype} workflow{publication.has_unpublished_changes ? ` · next version v${publication.next_version_no}` : publication.active_version_no ? ` · active version v${publication.active_version_no}` : ''}</p></div>
+          <div className="min-w-0" title={doc.workflowId}><div className="flex items-center gap-2"><EditableTitle workflowId={doc.workflowId} title={doc.title} />{(!publication.has_published_version || doc.status !== 'ACTIVE') && <Status value={doc.status} />}{publication.has_published_version && <span className="status-pill border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-300">Published v{publication.latest_version_no}</span>}{publication.has_unpublished_changes && publication.has_published_version && <span className="status-pill border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-500/10 dark:text-amber-300">Draft changes</span>}</div><p className="text-light mt-0.5 truncate text-[9px]">{doc.graph?.primary_doctype} workflow{publication.has_unpublished_changes ? ` · next version v${publication.next_version_no}` : publication.active_version_no ? ` · active version v${publication.active_version_no}` : ''}</p></div>
         </div>
         <div className="flex items-center gap-1"><DeskLink /><ThemeToggle /></div>
       </Header>
@@ -1026,7 +1044,7 @@ function EditorHeader() {
           <span className={`mr-1 flex items-center gap-1.5 text-[10px] font-medium ${doc.dirty ? 'text-amber-600' : 'text-[var(--text-light)]'}`} title={`Draft revision ${doc.serverRevision}`}><CircleDot size={11} />{doc.saving ? 'Saving…' : doc.dirty ? 'Unsaved changes' : 'Saved'}</span>
           <button className={secondary} title="Persist this draft revision" onClick={() => void actions.save()} disabled={!doc.dirty}><Save size={14} /><span className="max-xl:hidden">Save</span></button>
           <button className={magic} title="Simulate selected nodes without changing live data" onClick={() => actions.toggle('simulationOpen', true)}><FlaskConical size={14} /><span className="max-xl:hidden">Test</span></button>
-          {canPublish && <button className={publishedAndCurrent ? secondary : primary} disabled={publishedAndCurrent} title={publishedAndCurrent ? 'The saved draft already matches the latest published version' : publication.state === 'READY_TO_ACTIVATE' ? `Review and activate published version ${publication.latest_version_no}` : `Review and publish this draft as version ${publication.next_version_no}`} onClick={() => actions.toggle('publishOpen', true)}>{publishedAndCurrent ? <CheckCircle2 size={14} /> : <Send size={14} />}{publishLabel}</button>}
+          {pausedWithoutChanges && canOperate && <button className={primary} disabled={resuming} title="Resume this workflow. Records waiting inside it continue from their current step." onClick={() => void resume()}><Play size={14} />{resuming ? 'Resuming…' : 'Resume workflow'}</button>}{resumeError && <span role="alert" className="text-[10px] text-red-600">{resumeError}</span>}{canPublish && !(pausedWithoutChanges && canOperate) && <button className={publishedAndCurrent ? secondary : primary} disabled={publishedAndCurrent} title={publishedAndCurrent ? 'The saved draft already matches the latest published version' : publication.state === 'READY_TO_ACTIVATE' ? `Review and activate published version ${publication.latest_version_no}` : `Review and publish this draft as version ${publication.next_version_no}`} onClick={() => actions.toggle('publishOpen', true)}>{publishedAndCurrent ? <CheckCircle2 size={14} /> : <Send size={14} />}{publishLabel}</button>}
         </div>
       </nav>
     </>

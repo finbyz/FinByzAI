@@ -20,6 +20,7 @@ import {
   getSmoothStepPath,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
+import { plainText } from '../lib/plainText'
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ClipboardPaste, Copy, Ellipsis, LayoutTemplate, Move, Network, Plus, Trash2, Unplug, X, Zap } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { call } from '../lib/api'
@@ -174,9 +175,9 @@ export function nodeSummary(node: WorkflowNode, primaryDoctype: string) {
 	return count ? `Apply ${count} permitted field change${count === 1 ? '' : 's'}` : 'Choose fields to update'
   }
   if (node.type === 'action.create_record') return config.target_doctype ? `Create ${String(config.target_doctype)}` : 'Choose a permitted DocType'
-  if (node.type === 'action.create_todo') return config.description ? String(config.description) : 'Assign follow-up work'
-  if (node.type === 'action.add_comment') return config.content ? String(config.content) : 'Write to the record timeline'
-  if (node.type === 'action.notify_user') return config.subject ? String(config.subject) : 'Send an internal notification'
+  if (node.type === 'action.create_todo') return plainText(config.description) || 'Assign follow-up work'
+  if (node.type === 'action.add_comment') return plainText(config.content) || 'Write to the record timeline'
+  if (node.type === 'action.notify_user') return plainText(config.subject) || 'Send an internal notification'
   if (node.type === 'action.send_email') return config.email_template ? `Send ${String(config.email_template)}` : config.content_mode === 'inline' ? 'Send a quick email' : 'Choose an Email Template'
   if (node.type === 'action.ai_generate') return ({ summarize: 'Summarize approved record context', classify_extract: 'Classify and extract structured fields', draft_reply: 'Draft a reply for review', grounded_answer: 'Answer from approved knowledge' } as Record<string, string>)[String(config.mode || '')] || 'Choose an AI task'
   if (node.type === 'action.ai_support_agent') return `${String(config.response_policy || 'draft_only').replaceAll('_', ' ')} · ${Number(config.max_automatic_turns || 3)} turn limit`

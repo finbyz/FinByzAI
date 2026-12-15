@@ -31,8 +31,11 @@
   {
    "fieldname": "title",
    "fieldtype": "Data",
-   "label": "Title",
-   "reqd": 1
+   "label": "Name",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "bold": 1
   },
   {
    "fieldname": "description",
@@ -52,6 +55,8 @@
    "label": "Primary DocType",
    "reqd": 1,
    "set_only_once": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
    "options": "DocType"
   },
   {
@@ -59,6 +64,8 @@
    "fieldtype": "Select",
    "label": "Status",
    "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
    "options": "DRAFT\nACTIVE\nPAUSED\nDISABLED"
   },
   {
@@ -137,9 +144,12 @@
    "delete": 1
   }
  ],
+ "search_fields": "title,primary_doctype,folder",
+ "show_title_field_in_link": 1,
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
+ "title_field": "title",
  "track_changes": 1,
  "autoname": "format:AWF-{#####}"
 }

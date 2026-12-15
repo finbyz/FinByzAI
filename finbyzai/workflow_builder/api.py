@@ -631,6 +631,13 @@ def set_workflow_folder(envelope=None, workflow_id=None, folder=None):
 
 
 @frappe.whitelist(methods=["POST"])
+def rename_workflow(envelope=None, workflow_id=None, title=None):
+	registry.require_builder()
+	data = _envelope(envelope, workflow_id=workflow_id, title=title)
+	return authoring.rename_workflow_record(data.get("workflow_id"), data["payload"].get("title", data.get("title")))
+
+
+@frappe.whitelist(methods=["POST"])
 def delete_workflow(envelope=None, workflow_id=None, delete_history=None):
 	registry.require_viewer()  # Per-workflow deletion grants are checked by authoring.
 	data = _envelope(envelope, workflow_id=workflow_id, delete_history=delete_history)

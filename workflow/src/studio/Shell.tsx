@@ -44,9 +44,18 @@ export const MENU: Group[] = [
   { items: [{ label: 'Engines', to: '/engines', icon: Boxes }, { label: 'Settings', to: '/settings', icon: Settings }] },
 ]
 
+export function isEmbedded(): boolean {
+  try {
+    return window.self !== window.top
+  } catch {
+    return true
+  }
+}
+
 type Hit = { type: string; name: string; title: string; route: string }
 
-export function Shell({ zone, current, children }: { zone: 'studio' | 'workflows'; current: string; children: ReactNode }) {
+export function Shell({ zone, current, children, embedded = isEmbedded() }: { zone: 'studio' | 'workflows'; current: string; children: ReactNode; embedded?: boolean }) {
+  // Inside Megasol Marketing the builder is framed by the Desk page, so Studio's own menu would only lead marketing users into technical areas.
   const [collapsed, setCollapsed] = useState(zone === 'workflows')
   const [searching, setSearching] = useState(false)
   useEffect(() => {
@@ -63,7 +72,7 @@ export function Shell({ zone, current, children }: { zone: 'studio' | 'workflows
   return (
     <ZoneContext.Provider value={zone}>
       <div className="studio-shell">
-        <nav className="studio-nav" data-collapsed={collapsed} aria-label="Studio">
+        {!embedded && <nav className="studio-nav" data-collapsed={collapsed} aria-label="Studio">
           <div className="mb-2 flex items-center justify-between px-2">
             <span className="nav-label text-base font-bold text-white" style={{ fontFamily: 'Georgia, serif' }}>FinByz<span style={{ color: '#f5a623' }}>AI</span> Studio</span>
             <button type="button" aria-label={collapsed ? 'Expand menu' : 'Collapse menu'} className="text-white/70 hover:text-white" onClick={() => setCollapsed(!collapsed)}>
@@ -84,7 +93,7 @@ export function Shell({ zone, current, children }: { zone: 'studio' | 'workflows
             </div>
           ))}
           <div className="mt-auto flex items-center justify-between px-2 pt-4"><ThemeToggle /><a className="nav-label text-xs text-white/70 hover:text-white" href="/app">Desk</a></div>
-        </nav>
+        </nav>}
         <main className="studio-main">{children}</main>
         {searching && <SearchDialog onClose={() => setSearching(false)} />}
       </div>
