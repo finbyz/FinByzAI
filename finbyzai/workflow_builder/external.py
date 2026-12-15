@@ -371,14 +371,17 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 	if test_recipient:
 		subject = f"[TEST] {subject}"
 	communication = (workflow_settings or {}).get("communication") or {}
-	sender_email = str(config.get("sender_email") or communication.get("default_sender_email") or "").strip()
-	sender_name = str(config.get("sender_name") or communication.get("default_sender_name") or "").strip()
+	# WF-30: the sender belongs to the email. What the email sets wins; the step and then the workflow
+	# defaults only fill what the email leaves empty, and Frappe's default outgoing account is the last resort.
+	own = content.get("sender") or {}
+	sender_email = str(own.get("email") or config.get("sender_email") or communication.get("default_sender_email") or "").strip()
+	sender_name = str(own.get("name") or config.get("sender_name") or communication.get("default_sender_name") or "").strip()
 	if sender_email and not frappe.db.exists(
 		"Email Account", {"email_id": sender_email, "enable_outgoing": 1}
 	):
 		raise AutomationError(_("Choose the address of an enabled outgoing Email Account."))
 	sender = _sender_address(sender_name, sender_email)
-	reply_to = str(config.get("reply_to") or "").strip()
+	reply_to = str(own.get("reply_to") or config.get("reply_to") or "").strip()
 	if reply_to and not validate_email_address(reply_to, throw=False):
 		raise AutomationError(_("Email Reply-To address is invalid."))
 	# Resolve one email type from the reusable template (or the inline send step).

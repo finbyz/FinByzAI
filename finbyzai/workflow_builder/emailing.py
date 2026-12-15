@@ -21,6 +21,21 @@ def template_reference_doctype(template) -> str:
 	).strip()
 
 
+def template_sender(template) -> dict:
+	"""The sender an email carries (account address, name, Reply-To). Empty values mean the email sets none."""
+	meta = frappe.get_meta("Email Template")
+	account = str(template.get("custom_email_account") or "").strip() if meta.has_field("custom_email_account") else ""
+	address = ""
+	if account:
+		address = str(frappe.db.get_value("Email Account", {"name": account, "enable_outgoing": 1}, "email_id") or "").strip()
+	return {
+		"account": account,
+		"email": address,
+		"name": (str(template.get("custom_sender_name") or "").strip() if meta.has_field("custom_sender_name") else ""),
+		"reply_to": (str(template.get("custom_reply_to") or "").strip() if meta.has_field("custom_reply_to") else ""),
+	}
+
+
 def email_template_summary(template, primary_doctype: str | None = None) -> dict:
 	if not template:
 		raise AutomationError(_("Choose an Email Template."))
@@ -43,6 +58,7 @@ def email_template_summary(template, primary_doctype: str | None = None) -> dict
 		"mode": mode,
 		"preheader": template.get("custom_preheader_text") if meta.has_field("custom_preheader_text") else "",
 		"email_type": (template.get("custom_email_type") if meta.has_field("custom_email_type") else "") or "",
+		"sender": template_sender(template),
 		"reference_doctype": reference_doctype,
 		"modified": str(template.modified),
 		"builder_route": f"/builder?template={quote(template.name, safe='')}" if mode == "Visual" else None,
@@ -129,6 +145,7 @@ def resolve_email_content(
 			"content_mode": "template",
 			"email_template": template.name,
 			"email_type": template.get("custom_email_type") or "",
+			"sender": template_sender(template),
 			"subject": str(rendered.get("subject") or "")[:998],
 			"message": str(rendered.get("html") or ""),
 			"preheader": snapshot.get("preheader") or "",

@@ -883,6 +883,41 @@ class TestWorkflowEmailTypeMessage(IntegrationTestCase):
 class TestWorkflowEmailSender(IntegrationTestCase):
 	"""WF-30: the sender name set on the step is not dropped when no address is set."""
 
+	def _sent_from(self, own, step=None, defaults=None):
+		"""Run queue_email with the sender the email carries and return what reaches Frappe's sendmail."""
+		run = SimpleNamespace(record_doctype="Lead", record_name="LEAD-1", name="RUN-1", workflow="AWF-1")
+		config = {"content_mode": "template", "email_template": "Welcome", "recipient": {"kind": "literal", "value": "person@example.com"}, **(step or {})}
+		content = {"subject": "Hi", "message": "<p>Hi</p>", "raw_html": True, "email_template": "Welcome", "content_hash": "h", "sender": own}
+		with (
+			patch("finbyzai.workflow_builder.external.external_actions_enabled", return_value=True),
+			patch("finbyzai.workflow_builder.external._native_email_recipient_exclusion", return_value=None),
+			patch("finbyzai.workflow_builder.external._reach_recipient_exclusion", return_value=None),
+			patch("finbyzai.workflow_builder.external.resolve_email_content", return_value=content),
+			patch.object(frappe.db, "exists", return_value=True),
+			patch("finbyzai.workflow_builder.external._create_outbound_communication", return_value="C-1"),
+			patch("finbyzai.workflow_builder.external.decorate_workflow_email_links", return_value=("<p>Hi</p>", 0)),
+			patch.object(frappe.db, "set_value"),
+			patch.object(frappe, "sendmail", return_value=SimpleNamespace(name="Q-1")) as sendmail,
+			patch("finbyzreach.consent.policy_ready", return_value=False),
+		):
+			queue_email(run, config, record={}, outputs={}, workflow_settings={"communication": defaults or {}})
+		return sendmail.call_args.kwargs["sender"], sendmail.call_args.kwargs["reply_to"]
+
+	def test_the_senders_of_the_email_win_over_the_step_and_the_workflow(self):
+		own = {"email": "info@example.com", "name": "Megasol Energie AG", "reply_to": "sales@example.com"}
+		step = {"sender_email": "step@example.com", "sender_name": "Step", "reply_to": "step-reply@example.com"}
+		defaults = {"default_sender_email": "default@example.com", "default_sender_name": "Default"}
+		self.assertEqual(self._sent_from(own, step, defaults), ("Megasol Energie AG <info@example.com>", "sales@example.com"))
+
+	def test_the_step_and_then_the_workflow_fill_what_the_email_leaves_empty(self):
+		empty = {"email": "", "name": "", "reply_to": ""}
+		step = {"sender_email": "step@example.com", "sender_name": "Step", "reply_to": "step-reply@example.com"}
+		self.assertEqual(self._sent_from(empty, step), ("Step <step@example.com>", "step-reply@example.com"))
+		defaults = {"default_sender_email": "default@example.com", "default_sender_name": "Default"}
+		self.assertEqual(self._sent_from(empty, None, defaults), ("Default <default@example.com>", None))
+		# An email with only a name keeps its name on the step's address.
+		self.assertEqual(self._sent_from({"email": "", "name": "Megasol", "reply_to": ""}, step), ("Megasol <step@example.com>", "step-reply@example.com"))
+
 	def test_name_and_address_are_both_used(self):
 		self.assertEqual(_sender_address("Megasol Energie AG", "info@example.com"), "Megasol Energie AG <info@example.com>")
 
