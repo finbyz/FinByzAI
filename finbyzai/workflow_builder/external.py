@@ -341,6 +341,17 @@ def _email_link_language(content: dict, record) -> str:
 	return record.get("language") or "de"
 
 
+def _sender_address(sender_name: str, sender_email: str) -> str:
+	"""The From address of a workflow email. A sender name without an address is shown on the
+	default outgoing Email Account's address instead of being dropped (WF-30)."""
+	if sender_name and not sender_email:
+		from frappe.email.doctype.email_account.email_account import EmailAccount
+
+		account = EmailAccount.find_outgoing()
+		sender_email = str(account.email_id or "").strip() if account else ""
+	return f"{sender_name} <{sender_email}>" if sender_email and sender_name else sender_email
+
+
 def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_settings: dict | None = None, test_recipient: str | None = None, claim_send: SendClaim | None = None, effect_key: str | None = None) -> dict:
 	"""Queue one workflow email. With test_recipient (WF-08) the message goes to that address only,
 	the subject starts with [TEST], and no Communication is written to the record's timeline.
@@ -366,7 +377,7 @@ def queue_email(run, config: dict, *, record, outputs: dict[str, Any], workflow_
 		"Email Account", {"email_id": sender_email, "enable_outgoing": 1}
 	):
 		raise AutomationError(_("Choose the address of an enabled outgoing Email Account."))
-	sender = f"{sender_name} <{sender_email}>" if sender_email and sender_name else sender_email
+	sender = _sender_address(sender_name, sender_email)
 	reply_to = str(config.get("reply_to") or "").strip()
 	if reply_to and not validate_email_address(reply_to, throw=False):
 		raise AutomationError(_("Email Reply-To address is invalid."))

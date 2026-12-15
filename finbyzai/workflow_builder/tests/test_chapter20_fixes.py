@@ -5,7 +5,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from finbyzai.workflow_builder.authoring import create_workflow_record, get_workflow_draft
-from finbyzai.workflow_builder.engine import _copy_contact_data, _merge_survivor
+from finbyzai.workflow_builder.engine import _copy_contact_data, _merge_contacts, _merge_target
 from finbyzai.workflow_builder.registry import node_catalog
 
 
@@ -59,11 +59,27 @@ class TestContactMerge(IntegrationTestCase):
 		older = self.contact("Older", "merge-a@example.com")
 		newer = self.contact("Newer", "merge-a@example.com")
 		frappe.db.set_value("Contact", older.name, "creation", "2020-01-01 00:00:00", update_modified=False)
-		self.assertEqual(_merge_survivor(newer.name, older.name, "oldest"), (older.name, newer.name))
-		self.assertEqual(_merge_survivor(older.name, newer.name, "oldest"), (older.name, newer.name))
-		self.assertEqual(_merge_survivor(older.name, newer.name, "newest"), (newer.name, older.name))
-		self.assertEqual(_merge_survivor(newer.name, older.name, "enrolled"), (newer.name, older.name))
-		self.assertEqual(_merge_survivor(newer.name, older.name, "match"), (older.name, newer.name))
+		self.assertEqual(_merge_target(newer.name, [older.name], "oldest"), older.name)
+		self.assertEqual(_merge_target(older.name, [newer.name], "oldest"), older.name)
+		self.assertEqual(_merge_target(older.name, [newer.name], "newest"), newer.name)
+		self.assertEqual(_merge_target(newer.name, [older.name], "enrolled"), newer.name)
+		self.assertEqual(_merge_target(newer.name, [older.name], "match"), older.name)
+
+	def test_every_duplicate_is_merged_and_the_kept_contact_says_so(self):
+		oldest = self.contact("Oldest", "merge-c@example.com")
+		middle = self.contact("Middle", "merge-c@example.com", phone="+41790000001")
+		enrolled = self.contact("Enrolled", "merge-c@example.com", phone="+41790000002")
+		frappe.db.set_value("Contact", oldest.name, "creation", "2020-01-01 00:00:00", update_modified=False)
+		frappe.db.set_value("Contact", middle.name, "creation", "2021-01-01 00:00:00", update_modified=False)
+		result = _merge_contacts(enrolled.name, [oldest.name, middle.name], "oldest", "AWF-TEST")
+		self.assertEqual(result["target"], oldest.name)
+		self.assertCountEqual(result["merged"], [enrolled.name, middle.name])
+		self.assertFalse(frappe.db.exists("Contact", enrolled.name))
+		self.assertFalse(frappe.db.exists("Contact", middle.name))
+		kept = frappe.get_doc("Contact", oldest.name)
+		self.assertCountEqual([row.phone for row in kept.phone_nos], ["+41790000001", "+41790000002"])
+		note = frappe.get_all("Comment", filters={"reference_doctype": "Contact", "reference_name": oldest.name, "comment_type": "Info"}, pluck="content")
+		self.assertTrue(any(middle.name in text and enrolled.name in text and "AWF-TEST" in text for text in note))
 
 	def test_phone_and_empty_fields_of_the_removed_contact_are_kept(self):
 		kept = self.contact("Kept", "merge-b@example.com")

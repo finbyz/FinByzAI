@@ -215,16 +215,42 @@ CONTACT_MERGE_CHILD_SKIP_COLUMNS = {
 CONTACT_MERGE_SKIP_FIELDS = {"email_id", "phone", "mobile_no", "full_name", "user", "name", "is_primary_contact"}
 
 
-def _merge_survivor(enrolled: str, match: str, keep: str) -> tuple[str, str]:
-	"""Return (survivor, removed) for a Contact merge (WF-24)."""
+MERGE_CONTACT_LIMIT = 50
+
+
+def _merge_target(enrolled: str, matches: list[str], keep: str) -> str:
+	"""The one Contact that survives when the enrolled Contact and all its duplicates are merged (WF-24)."""
 	if keep == "enrolled":
-		return enrolled, match
+		return enrolled
 	if keep == "match":
-		return match, enrolled
-	created = dict(frappe.get_all("Contact", filters={"name": ["in", [enrolled, match]]}, fields=["name", "creation"], as_list=True))
-	newest_first = keep == "newest"
-	enrolled_first = (created.get(enrolled) > created.get(match)) if newest_first else (created.get(enrolled) <= created.get(match))
-	return (enrolled, match) if enrolled_first else (match, enrolled)
+		return matches[0]  # the duplicates arrive oldest first
+	created = dict(frappe.get_all("Contact", filters={"name": ["in", [enrolled, *matches]]}, fields=["name", "creation"], as_list=True))
+	# A tie keeps the enrolled Contact when the older one wins, and the duplicate when the newer one wins.
+	key = lambda name: (created.get(name), name != enrolled)
+	return (max if keep == "newest" else min)([enrolled, *matches], key=key)
+
+
+def _merge_contacts(enrolled: str, matches: list[str], keep: str, workflow: str = "") -> dict:
+	"""Merge the enrolled Contact and every duplicate into one, and leave a note on the Contact that is kept."""
+	target = _merge_target(enrolled, matches, keep)
+	merged: list[str] = []
+	copied = {"rows": [], "fields": []}
+	for name in (enrolled, *matches):
+		if name == target:
+			continue
+		part = _copy_contact_data(target, name)
+		rename_doc("Contact", name, target, merge=True, ignore_permissions=True)
+		merged.append(name)
+		copied["rows"].extend(part["rows"])
+		copied["fields"].extend(field for field in part["fields"] if field not in copied["fields"])
+	summary = _("Merged {0} into {1}.").format(", ".join(merged), target)
+	if workflow:
+		summary = f"{summary} {_('Workflow {0}.').format(workflow)}"
+	try:
+		frappe.get_doc("Contact", target).add_comment("Info", summary)
+	except Exception:
+		frappe.log_error(title="Workflow merge note failed", message=f"Contact {target}: {summary}")
+	return {"target": target, "merged": merged, "copied": copied, "summary": summary}
 
 
 def _copy_contact_data(survivor_name: str, removed_name: str) -> dict:
@@ -1553,28 +1579,30 @@ def _execute_action(run, token, node, record, value_record, outputs: dict[str, A
 			or_filters=or_filters,
 			pluck="name",
 			order_by="creation asc",
-			limit=2,
+			limit=MERGE_CONTACT_LIMIT + 1,
 			user=current_execution_user(),
 		)
 		if not matches:
 			raise AutomationError(_("No canonical Contact matches the configured identity fields."))
-		if len(matches) > 1:
-			raise AutomationError(_("More than one canonical Contact matches; resolve ambiguity before merging."))
-		match = matches[0]
-		check_execution_permission(frappe.get_doc("Contact", match), "write")
-		# WF-24: choose which Contact survives (default: the older one) and copy what only the removed
-		# Contact holds (phones, e-mails, links, empty fields) before Frappe deletes it in the merge.
-		survivor, removed = _merge_survivor(record.name, match, str(config.get("keep") or "oldest"))
-		copied = _copy_contact_data(survivor, removed)
-		rename_doc("Contact", removed, survivor, merge=True, ignore_permissions=True)
+		if len(matches) > MERGE_CONTACT_LIMIT:
+			raise AutomationError(_("More than {0} Contacts match. Narrow the identity fields before merging.").format(MERGE_CONTACT_LIMIT))
+		for match in matches:
+			check_execution_permission(frappe.get_doc("Contact", match), "write")
+		# WF-24: every duplicate is merged into one Contact. Which one survives follows the step setting
+		# (default: the oldest). What only a removed Contact holds (phones, e-mails, links, empty fields)
+		# is copied onto the survivor first, and the survivor gets a note on its timeline.
+		merge = _merge_contacts(record.name, matches, str(config.get("keep") or "oldest"), run.workflow)
+		survivor = merge["target"]
 		result = {
 			"canonical_contact": survivor,
-			"merged_contact": removed,
+			"merged_contact": merge["merged"][0],
+			"merged_contacts": merge["merged"],
 			"kept": "enrolled" if survivor == record.name else "match",
-			"copied": copied,
+			"summary": merge["summary"],
+			"copied": merge["copied"],
 			"matched_fields": [next(iter(item)) for item in predicates],
-			# The enrolled Contact is only deleted when the match is kept. The path ends either way.
-			"deleted": removed == record.name,
+			# The enrolled Contact is only deleted when a duplicate is kept. The path ends either way.
+			"deleted": record.name in merge["merged"],
 			"terminate_path": True,
 		}
 	elif node_type == "action.unassign_record":

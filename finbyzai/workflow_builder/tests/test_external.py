@@ -7,6 +7,7 @@ from frappe.tests import IntegrationTestCase
 
 from finbyzai.workflow_builder.errors import AutomationError, AutomationTransientError
 from finbyzai.workflow_builder.external import (
+	_sender_address,
 	AutomationUnknownCommitError,
 	MAX_WEBHOOK_RESPONSE_BYTES,
 	_create_outbound_communication,
@@ -862,6 +863,23 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		self.assertIsNone(ledger.result_json)
 		self.assertIsNone(ledger.completed_at)
 		ledger.save.assert_called_once_with(ignore_permissions=True)
+
+
+class TestWorkflowEmailSender(IntegrationTestCase):
+	"""WF-30: the sender name set on the step is not dropped when no address is set."""
+
+	def test_name_and_address_are_both_used(self):
+		self.assertEqual(_sender_address("Megasol Energie AG", "info@example.com"), "Megasol Energie AG <info@example.com>")
+
+	def test_name_without_address_is_shown_on_the_default_outgoing_account(self):
+		account = SimpleNamespace(email_id="crm@mail.example.com")
+		with patch("frappe.email.doctype.email_account.email_account.EmailAccount.find_outgoing", return_value=account):
+			self.assertEqual(_sender_address("Megasol Energie AG", ""), "Megasol Energie AG <crm@mail.example.com>")
+
+	def test_no_name_keeps_the_plain_address_and_nothing_is_invented(self):
+		self.assertEqual(_sender_address("", "info@example.com"), "info@example.com")
+		with patch("frappe.email.doctype.email_account.email_account.EmailAccount.find_outgoing", return_value=None):
+			self.assertEqual(_sender_address("Megasol Energie AG", ""), "")
 
 
 class TestSmsDeliverySafety(IntegrationTestCase):
