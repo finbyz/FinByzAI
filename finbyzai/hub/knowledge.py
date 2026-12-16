@@ -41,10 +41,14 @@ def grounded_input(agent: str, question: str, *, limit: int = DEFAULT_LIMIT) -> 
 
 
 def format_passages(passages: list[dict[str, Any]]) -> str:
+	"""Each passage under its link. Sources are not numbered: with numbers, models cite
+	"[1]", which a reader (or the test judge) cannot follow. Measured on 16 Dec 2026: 12 of
+	14 failed test questions cited only numbers."""
 	blocks = []
-	for i, passage in enumerate(passages, 1):
-		head = f"[{i}] {passage.get('title') or ''}"
-		if passage.get("url") and passage["url"] != passage.get("title"):
-			head += f" ({passage['url']})"
+	for passage in passages:
+		url, title = passage.get("url") or "", passage.get("title") or ""
+		head = f"Source: {url or title}"
+		if url and title and title != url:
+			head += f" ({title})"
 		blocks.append(f"{head}\n{passage.get('text') or ''}")
 	return "\n\n".join(blocks)

@@ -200,7 +200,10 @@ class TestKnowledge(IntegrationTestCase):
 		passage = {"text": "FinByz was founded in 2016.", "title": "About", "url": "https://finbyz.tech/about"}
 		with patch.object(flow_bridge, "knowledge_search", return_value=[passage]):
 			text = knowledge.grounded_input(agent, "When was it founded?")
-		self.assertIn("[1] About (https://finbyz.tech/about)", text)
+		self.assertIn("Source: https://finbyz.tech/about (About)\nFinByz was founded in 2016.", text)
+		self.assertNotIn("[1]", text)  # numbered sources get cited as numbers, not links
+		page = {"text": "Call us.", "title": "https://finbyz.tech/contact", "url": "https://finbyz.tech/contact"}
+		self.assertEqual(knowledge.format_passages([page]), "Source: https://finbyz.tech/contact\nCall us.")
 
 	def test_knowledge_test_run_scores(self):
 		make_function("grounded_answer", "Text")
