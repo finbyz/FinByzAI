@@ -169,9 +169,10 @@ def _ground_on_flow_knowledge(function: str, old: str) -> None:
 	doc.save(ignore_permissions=True)
 
 
-def convert_existing(*, dry_run: bool = False) -> dict[str, str]:
+def convert_existing(*, dry_run: bool = False, only=None) -> dict[str, str]:
 	"""Convert every agent of this site that can move without changing what it does. The rest
 	stay on the old engine. Returns agent name to "converted: <function>" or "skipped: <why>".
+	`only`, a test on the agent doc, limits the run to the agents it accepts.
 
 	Preview: bench --site SITE execute finbyzai.hub.agent_conversion.convert_existing --kwargs "{'dry_run': 1}"
 	"""
@@ -184,9 +185,12 @@ def convert_existing(*, dry_run: bool = False) -> dict[str, str]:
 	for agent in frappe.get_all("AI Agent", filters=filters, pluck="name", order_by="name"):
 		if agent in own or agent in BUILTIN_FUNCTIONS or agent in FLOW_AGENTS:
 			continue
+		doc = frappe.get_doc("AI Agent", agent)
+		if only and not only(doc):
+			continue
 		frappe.db.savepoint("finbyzai_convert")
 		try:
-			_check_safe(frappe.get_doc("AI Agent", agent))
+			_check_safe(doc)
 			name = convert_agent(agent, engine="finbyzai", link=True)
 			frappe.db.set_value("AI Function", name, "timeout", CONVERTED_TIMEOUT)
 			report[agent] = f"converted: {name}"
@@ -197,6 +201,12 @@ def convert_existing(*, dry_run: bool = False) -> dict[str, str]:
 			report[agent] = f"skipped: {exc}"
 	frappe.clear_messages()
 	return report
+
+
+def convert_image_agents() -> dict[str, str]:
+	"""Convert the agents that read the caller's image. The first run (7 Dec 2026) refused them,
+	before AI Functions passed `image_url` on as an image. Other agents are left as they are."""
+	return convert_existing(only=lambda doc: any(_is_image_input(m) for m in doc.messages))
 
 
 def _check_safe(doc) -> None:

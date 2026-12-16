@@ -19,3 +19,4 @@ finbyzai.patches.v17_0.export_retired_ai_data
 finbyzai.patches.v17_0.move_image_functions_to_flow_models
 finbyzai.patches.v17_0.set_up_knowledge
 finbyzai.patches.v17_0.update_knowledge_questions
+finbyzai.patches.v17_0.convert_image_agents

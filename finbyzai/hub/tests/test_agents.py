@@ -302,6 +302,39 @@ class TestAgentConversion(IntegrationTestCase):
 			keyless = make("hubtest auto keyless")
 			self.assertIn("no API key", agent_conversion.convert_existing()[keyless])
 
+	def test_image_agents_convert_and_send_the_image(self):
+		from finbyzai.ai.agent.agent_service import AgentService
+		from finbyzai.hub import agent_conversion
+		from finbyzai.hub.tests.test_flow_bridge import MODEL, make_model
+		from finbyzai.hub.tests.test_functions import model_replies
+
+		make_model()
+
+		def make(title, messages):
+			doc = frappe.get_doc({"doctype": "AI Agent", "title": title, "llm": MODEL, "messages": messages})
+			doc.flags.ignore_validate = doc.flags.ignore_mandatory = doc.flags.ignore_links = True
+			return doc.insert().name
+
+		system = {"type": "system", "content": "Read the card."}
+		card = make("hubtest card", [system, {"type": "human", "content_type": "image", "content": "image_url:{image_url}\n"}])
+		plain = make("hubtest card plain", [system])
+		schema = '{"type": "object", "properties": {"first_name": {"type": "string"}}}'
+		frappe.db.set_value("AI Agent", card, "output_schema", schema)
+		model = {"enabled": True, "api_key": "test", "base_url": None}
+		with patch("finbyzai.hub.flow_bridge.get_model", return_value=model):
+			report = agent_conversion.convert_image_agents()
+		self.assertEqual(report[card], f"converted: {frappe.scrub(card)}")
+		self.assertNotIn(plain, report)
+		self.assertFalse(frappe.db.get_value("AI Agent", plain, "ai_function"))
+
+		url = "data:image/jpeg;base64,AAAA"
+		with model_replies('{"first_name": "Asha"}') as completion:
+			result = AgentService(card).invoke(image_url=url, context="From Telegram")
+		self.assertEqual(result.first_name, "Asha")
+		self.assertIsNone(result.last_name)  # callers read missing fields as None
+		parts = completion.call_args.kwargs["messages"][-1]["content"]
+		self.assertEqual(parts[1], {"type": "image_url", "image_url": {"url": url}})
+
 	def test_agent_with_tools_is_refused(self):
 		from finbyzai.hub import agent_conversion
 
