@@ -71,8 +71,9 @@ class TestKnowledge(IntegrationTestCase):
 		counts = sitemap.sync_sitemap(name, fetch=site)
 		self.assertEqual((counts["unchanged"], counts["updated"]), (2, 0))
 
-		# a newer lastmod re-syncs the source in place; a dropped page is removed
+		# a newer lastmod with new text re-syncs the source in place; a dropped page is removed
 		site.pages = {"https://site.test/a": "2026-12-01"}
+		site.bodies["https://site.test/a"] = "new text of a"
 		source_a = self.sources()["https://site.test/a"]
 		self.ingest.reset_mock()
 		counts = sitemap.sync_sitemap(name, fetch=site)
@@ -93,6 +94,69 @@ class TestKnowledge(IntegrationTestCase):
 		self.assertEqual(sitemap.sync_sitemap(name, fetch=site)["unchanged"], 1)
 		site.bodies["https://site.test/c"] = "changed body"
 		self.assertEqual(sitemap.sync_sitemap(name, fetch=site)["updated"], 1)
+
+	def test_sitemap_pages_become_text_sources_without_site_chrome(self):
+		name = self.make_sitemap()
+		page = (
+			"<html><head><title>Contact Us</title><meta name='description' content='Reach FinByz'></head><body>"
+			"<nav>About Services Careers</nav><div><p>Email</p><a>info@example.com</a></div>"
+			"<footer>Talk to us footer@example.com</footer><script>var x = 1</script></body></html>"
+		)
+		site = FakeSite({"https://site.test/contact": None}, bodies={"https://site.test/contact": page})
+		sitemap.sync_sitemap(name, fetch=site)
+		source = frappe.get_doc("Flow Knowledge Source", self.sources()["https://site.test/contact"])
+		self.assertEqual(source.source_type, "Text")
+		self.assertTrue(source.content.startswith("Contact Us\nhttps://site.test/contact\nReach FinByz\n\n"))
+		self.assertIn("info@example.com", source.content)
+		for chrome in ("footer@example.com", "Careers", "var x"):
+			self.assertNotIn(chrome, source.content)
+
+	def test_page_content_keeps_main_and_its_header(self):
+		page = (
+			"<html><body><header>Site menu</header><main><header><h1>Productify</h1></header>"
+			"<nav>Breadcrumb</nav><p>Timesheets for teams</p></main><footer>Since 2016</footer></body></html>"
+		)
+		text = sitemap.page_content(page, "https://site.test/p")
+		self.assertIn("Productify", text)
+		self.assertIn("Timesheets for teams", text)
+		for chrome in ("Site menu", "Breadcrumb", "Since 2016"):
+			self.assertNotIn(chrome, text)
+
+	def test_sitemap_skips_unchanged_text_and_replaces_url_sources(self):
+		name = self.make_sitemap()
+		site = FakeSite({"https://site.test/d": "2026-11-01"})
+		sitemap.sync_sitemap(name, fetch=site)
+		source = self.sources()["https://site.test/d"]
+		# a new lastmod with the same text embeds nothing
+		site.pages = {"https://site.test/d": "2026-11-02"}
+		self.ingest.reset_mock()
+		self.assertEqual(sitemap.sync_sitemap(name, fetch=site)["unchanged"], 1)
+		self.ingest.assert_not_called()
+		self.assertEqual(frappe.db.get_value("Knowledge Sitemap Page", {"sitemap": name}, "lastmod"), "2026-11-02")
+		# a source from before pages became Text sources is replaced, even with the same lastmod
+		frappe.db.set_value("Flow Knowledge Source", source, "source_type", "URL")
+		self.assertEqual(sitemap.sync_sitemap(name, fetch=site)["updated"], 1)
+		new_source = self.sources()["https://site.test/d"]
+		self.assertNotEqual(new_source, source)
+		self.assertEqual(frappe.db.get_value("Flow Knowledge Source", new_source, "source_type"), "Text")
+
+	def test_sitemap_page_failure_keeps_the_others(self):
+		name = self.make_sitemap()
+
+		class BrokenSite(FakeSite):
+			def __call__(self, url):
+				if url.endswith("/bad"):
+					raise ValueError("timed out")
+				return super().__call__(url)
+
+		site = BrokenSite({"https://site.test/ok": None, "https://site.test/bad": None})
+		counts = sitemap.sync_sitemap(name, fetch=site)
+		self.assertEqual((counts["added"], counts["failed"]), (1, 1))
+		self.assertIn("https://site.test/ok", self.sources())
+		self.assertNotIn("https://site.test/bad", self.sources())
+		doc = frappe.get_doc("Knowledge Sitemap", name)
+		self.assertEqual(doc.status, "Synced")
+		self.assertIn("https://site.test/bad: timed out", doc.last_result)
 
 	def test_include_and_exclude_patterns(self):
 		pages = {"https://x.test/erpnext/a": None, "https://x.test/blog/b": None, "https://x.test/erpnext/old/c": None}

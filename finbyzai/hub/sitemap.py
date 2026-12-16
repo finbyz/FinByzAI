@@ -1,15 +1,23 @@
 """Keep a Flow knowledge base in step with a website sitemap.
 
-Flow's URL source reads one page and refuses redirects, so each sitemap page becomes
-one URL source on the address it finally leads to. New pages are added, dropped pages
-removed, and changed pages (newer lastmod, or a new content hash when the sitemap has
-no lastmod) re-synced.
+Each sitemap page becomes one Flow Text source holding the page's own text: title,
+address, description and main content, without the menu, header and footer that every
+page repeats. The sync reads the page anyway to see if it changed, so Flow does not read
+it again, and the shared footer does not crowd out the answer in search. The source keeps
+the page address, so answers cite it.
+
+Pages are read a few at a time and committed in batches, so Flow starts embedding while
+the rest is read, and one bad page does not undo the others. A page is embedded again only
+when its text changes.
 """
 
 from __future__ import annotations
 
+import contextvars
 import fnmatch
 import hashlib
+import re
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin, urlparse
 from xml.etree import ElementTree
 
@@ -25,6 +33,13 @@ MAX_PAGES = 2000
 MAX_REDIRECTS = 5
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+FETCH_WORKERS = 6  # pages read at the same time
+BATCH = 24  # pages committed together
+MAX_ERRORS_SHOWN = 3
+# repeated on every page of the site, so never the page's own content
+CHROME_TAGS = ["nav", "header", "footer"]
+HTML_TAG = re.compile(r"<(html|body|main)\b", re.IGNORECASE)
+NOISE_TAGS = ["script", "style", "noscript", "template", "svg", "iframe", "form"]
 
 
 def sync_all() -> None:
@@ -36,19 +51,19 @@ def sync_all() -> None:
 
 
 def sync_sitemap(name: str, *, fetch=None) -> dict[str, int]:
-	"""Returns counts of added, updated, removed and unchanged pages. `fetch(url)` returns
-	(final_url, text); tests pass their own."""
+	"""Returns counts of added, updated, removed, unchanged and failed pages. `fetch(url)`
+	returns (final_url, text); tests pass their own."""
 	fetch = fetch or fetch_url
 	doc = frappe.get_doc("Knowledge Sitemap", name)
 	doc.db_set("status", "Syncing")
-	frappe.db.savepoint("finbyzai_sitemap_sync")
 	try:
 		entries = filter_pages(read_sitemap(doc.sitemap_url, fetch), doc.include_patterns, doc.exclude_patterns)
-		counts = _apply(doc, entries, fetch)
+		sync = SitemapSync(doc, fetch)
+		sync.apply(entries)
 	except Exception as exc:
-		frappe.db.rollback(save_point="finbyzai_sitemap_sync")
+		# pages already synced stay: each one is saved, or undone, on its own
 		doc.db_set({"status": "Failed", "last_result": str(exc)[:500]})
-		frappe.db.commit()  # nosemgrep: frappe-manual-commit (keep Failed status before job rollback)
+		_commit()  # keep Failed status before job rollback
 		frappe.log_error(title=f"Knowledge Sitemap {name} failed")
 		raise
 	doc.db_set(
@@ -56,10 +71,159 @@ def sync_sitemap(name: str, *, fetch=None) -> dict[str, int]:
 			"status": "Synced",
 			"last_synced_on": now_datetime(),
 			"page_count": frappe.db.count("Knowledge Sitemap Page", {"sitemap": name}),
-			"last_result": ", ".join(f"{key} {value}" for key, value in counts.items()),
+			"last_result": sync.summary()[:1000],
 		}
 	)
-	return counts
+	return sync.counts
+
+
+class SitemapSync:
+	"""Brings the sitemap's pages and their Flow sources up to date with `entries`."""
+
+	def __init__(self, doc, fetch):
+		self.doc, self.fetch = doc, fetch
+		self.counts = {"added": 0, "updated": 0, "removed": 0, "unchanged": 0, "failed": 0}
+		self.errors: list[str] = []
+		self.known = {
+			row.url: row
+			for row in frappe.get_all(
+				"Knowledge Sitemap Page", filters={"sitemap": doc.name}, fields=["name", "url", "flow_source", "lastmod", "content_hash"]
+			)
+		}
+		sources = [row.flow_source for row in self.known.values() if row.flow_source]
+		self.text_sources = set(
+			frappe.get_all("Flow Knowledge Source", filters={"name": ("in", sources), "source_type": "Text"}, pluck="name")
+		) if sources else set()
+
+	def apply(self, entries: dict[str, str | None]) -> None:
+		due = {url: lastmod for url, lastmod in entries.items() if not self._current(url, lastmod)}
+		self.counts["unchanged"] += len(entries) - len(due)
+		urls = list(due)
+		for start in range(0, len(urls), BATCH):
+			batch = urls[start : start + BATCH]
+			for url, result in zip(batch, _fetch_many(batch, self.fetch), strict=True):
+				self._guarded(url, self._sync_page, url, due[url], result)
+			_commit()  # Flow embeds this batch while the next one is read
+		for url, row in self.known.items():
+			if url not in entries:
+				self._guarded(url, self._remove, row)
+
+	def summary(self) -> str:
+		text = ", ".join(f"{key} {value}" for key, value in self.counts.items())
+		return "; ".join([text, *self.errors[:MAX_ERRORS_SHOWN]])
+
+	def _current(self, url: str, lastmod: str | None) -> bool:
+		row = self.known.get(url)
+		# sources made before pages became Text sources are replaced once
+		return bool(row and lastmod and row.lastmod == lastmod and row.flow_source in self.text_sources)
+
+	def _guarded(self, url: str, method, *args) -> None:
+		frappe.db.savepoint("finbyzai_sitemap_page")
+		try:
+			method(*args)
+		except Exception as exc:
+			frappe.db.rollback(save_point="finbyzai_sitemap_page")
+			self.counts["failed"] += 1
+			self.errors.append(f"{url}: {str(exc)[:150]}")
+
+	def _sync_page(self, url: str, lastmod: str | None, result) -> None:
+		if isinstance(result, Exception):
+			raise result
+		final_url, markup = result
+		content = page_content(markup, final_url)
+		content_hash = hashlib.sha256(content.encode()).hexdigest()
+		row = self.known.get(url)
+		if row and row.content_hash == content_hash and row.flow_source in self.text_sources:
+			# only the lastmod moved: nothing to embed
+			frappe.db.set_value("Knowledge Sitemap Page", row.name, "lastmod", lastmod)
+			self.counts["unchanged"] += 1
+		elif row:
+			self._update(row, final_url, lastmod, content, content_hash)
+			self.counts["updated"] += 1
+		else:
+			self._add(url, final_url, lastmod, content, content_hash)
+			self.counts["added"] += 1
+
+	def _add(self, url, final_url, lastmod, content, content_hash) -> None:
+		frappe.get_doc(
+			{
+				"doctype": "Knowledge Sitemap Page",
+				"sitemap": self.doc.name,
+				"url": url,
+				"final_url": final_url,
+				"flow_source": self._new_source(final_url, content),
+				"lastmod": lastmod,
+				"content_hash": content_hash,
+			}
+		).insert(ignore_permissions=True)
+
+	def _update(self, row, final_url, lastmod, content, content_hash) -> None:
+		old_source = row.flow_source
+		current_url = frappe.db.get_value("Flow Knowledge Source", old_source, "url") if old_source else None
+		# Flow cannot change a source's type, and a moved page is a new address
+		replace = old_source not in self.text_sources or current_url != final_url
+		if replace:
+			row.flow_source = self._new_source(final_url, content)
+		else:
+			flow_bridge.set_source_content(old_source, content)
+		frappe.db.set_value(
+			"Knowledge Sitemap Page",
+			row.name,
+			{"final_url": final_url, "flow_source": row.flow_source, "lastmod": lastmod, "content_hash": content_hash},
+		)
+		if replace and old_source:
+			flow_bridge.remove_source(old_source)
+
+	def _remove(self, row) -> None:
+		frappe.delete_doc("Knowledge Sitemap Page", row.name, ignore_permissions=True)
+		if row.flow_source:
+			flow_bridge.remove_source(row.flow_source)
+		self.counts["removed"] += 1
+
+	def _new_source(self, final_url: str, content: str) -> str:
+		return flow_bridge.add_source(self.doc.knowledge_base, "Text", final_url, url=final_url, content=content, auto_sync=0)
+
+
+def page_content(markup: str, url: str) -> str:
+	"""Title, address, description and main text of an HTML page, without the site's
+	menu, header and footer. Plain text comes back as it is."""
+	from bs4 import BeautifulSoup
+
+	if not HTML_TAG.search(markup):
+		return f"{url}\n\n{markup.strip()}"
+	soup = BeautifulSoup(markup, "lxml")
+	title = soup.title.get_text(" ", strip=True) if soup.title else ""
+	meta = soup.find("meta", attrs={"name": "description"})
+	description = (meta.get("content") or "").strip() if meta else ""
+	for tag in soup(NOISE_TAGS):
+		tag.decompose()
+	root = soup.find("main") or soup.body or soup
+	# inside <main> a header is the article's own title, so only menus go
+	for tag in root(["nav"] if root.name == "main" else CHROME_TAGS):
+		tag.decompose()
+	text = root.get_text("\n", strip=True)
+	head = "\n".join(part for part in (title, url, description) if part)
+	return f"{head}\n\n{text}"
+
+
+def _fetch_many(urls: list[str], fetch) -> list:
+	"""fetch(url) for each url, a few at a time: (final_url, text), or the exception."""
+
+	def one(url):
+		try:
+			return fetch(url)
+		except Exception as exc:
+			return exc
+
+	with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+		# each thread gets a copy of this job's context, so frappe.conf works there
+		futures = [pool.submit(contextvars.copy_context().run, one, url) for url in urls]
+		return [future.result() for future in futures]
+
+
+def _commit() -> None:
+	if not frappe.flags.in_test:
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit (the job runs for minutes; Flow queues on commit)
 
 
 def _same_host_http(url: str, root_host: str) -> bool:
@@ -80,23 +244,21 @@ def read_sitemap(url: str, fetch) -> dict[str, str | None]:
 		_final, text = fetch(current)
 		root = ElementTree.fromstring(text.encode())
 		if root.tag.endswith("sitemapindex"):
-			for loc in root.iter(f"{NS}loc"):
-				if loc.text:
-					target = loc.text.strip()
-					if _same_host_http(target, root_host):
-						queue.append(target)
+			queue.extend(_locs(root, f"{NS}sitemap", root_host))
 			continue
 		for node in root.iter(f"{NS}url"):
 			if len(pages) >= MAX_PAGES:
 				break
 			loc = node.find(f"{NS}loc")
-			if loc is not None and loc.text:
-				target = loc.text.strip()
-				if not _same_host_http(target, root_host):
-					continue
+			if loc is not None and loc.text and _same_host_http(loc.text.strip(), root_host):
 				lastmod = node.find(f"{NS}lastmod")
-				pages[target] = lastmod.text.strip() if lastmod is not None and lastmod.text else None
+				pages[loc.text.strip()] = lastmod.text.strip() if lastmod is not None and lastmod.text else None
 	return pages
+
+
+def _locs(root, tag: str, root_host: str) -> list[str]:
+	targets = ((node.findtext(f"{NS}loc") or "").strip() for node in root.iter(tag))
+	return [target for target in targets if _same_host_http(target, root_host)]
 
 
 def filter_pages(pages: dict, include: str | None, exclude: str | None) -> dict:
@@ -116,81 +278,12 @@ def _patterns(text: str | None) -> list[str]:
 	return [line.strip() for line in (text or "").splitlines() if line.strip()]
 
 
-def _apply(doc, entries: dict[str, str | None], fetch) -> dict[str, int]:
-	counts = {"added": 0, "updated": 0, "removed": 0, "unchanged": 0}
-	known = {
-		row.url: row
-		for row in frappe.get_all(
-			"Knowledge Sitemap Page", filters={"sitemap": doc.name}, fields=["name", "url", "flow_source", "lastmod", "content_hash"]
-		)
-	}
-	for url, lastmod in entries.items():
-		row = known.get(url)
-		if row and lastmod and row.lastmod == lastmod:
-			counts["unchanged"] += 1
-			continue
-		final_url, text = fetch(url)
-		content_hash = hashlib.sha256(text.encode()).hexdigest()
-		if row and not lastmod and row.content_hash == content_hash:
-			counts["unchanged"] += 1
-			continue
-		if row:
-			_update(doc, row, final_url, lastmod, content_hash)
-			counts["updated"] += 1
-		else:
-			_add(doc, url, final_url, lastmod, content_hash)
-			counts["added"] += 1
-	for url, row in known.items():
-		if url not in entries:
-			frappe.delete_doc("Knowledge Sitemap Page", row.name, ignore_permissions=True)
-			flow_bridge.remove_source(row.flow_source)
-			counts["removed"] += 1
-	return counts
-
-
-def _add(doc, url, final_url, lastmod, content_hash) -> None:
-	source = flow_bridge.add_source(doc.knowledge_base, "URL", final_url, url=final_url, auto_sync=0)
-	frappe.get_doc(
-		{
-			"doctype": "Knowledge Sitemap Page",
-			"sitemap": doc.name,
-			"url": url,
-			"final_url": final_url,
-			"flow_source": source,
-			"lastmod": lastmod,
-			"content_hash": content_hash,
-		}
-	).insert(ignore_permissions=True)
-
-
-def _update(doc, row, final_url, lastmod, content_hash) -> None:
-	old_source = row.flow_source
-	current_url = frappe.db.get_value("Flow Knowledge Source", old_source, "url") if old_source else None
-	moved = current_url != final_url
-	if moved:
-		# the page moved: Flow keys a source by its URL, so replace it
-		row.flow_source = flow_bridge.add_source(doc.knowledge_base, "URL", final_url, url=final_url, auto_sync=0)
-	else:
-		flow_bridge.resync_source(old_source)
-	frappe.db.set_value(
-		"Knowledge Sitemap Page",
-		row.name,
-		{"final_url": final_url, "flow_source": row.flow_source, "lastmod": lastmod, "content_hash": content_hash},
-	)
-	if moved and old_source:
-		flow_bridge.remove_source(old_source)
-
-
 def fetch_url(url: str, *, transport=None) -> tuple[str, str]:
 	"""(final url after redirects, body text) with SSRF, redirect, and size guards."""
 	current = validate_public_url(url, allow_http=True)
 	with http_client(transport=transport, timeout=TIMEOUT) as client:
 		for _hop in range(MAX_REDIRECTS + 1):
-			with client.stream(
-				"GET",
-				current,
-				headers={"User-Agent": "FinByzAI sitemap sync"},
-			) as response:
+			with client.stream("GET", current, headers={"User-Agent": "FinByzAI sitemap sync"}) as response:
 				if response.is_redirect:
 					location = response.headers.get("location")
 					if not location or _hop >= MAX_REDIRECTS:

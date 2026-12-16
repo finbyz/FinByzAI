@@ -386,8 +386,11 @@ def add_source(knowledge_base: str, source_type: str, title: str, **fields) -> s
 	return doc.name
 
 
-def resync_source(name: str) -> None:
-	frappe.get_doc("Flow Knowledge Source", name).resync()
+def set_source_content(name: str, content: str) -> None:
+	"""New text for a Text source; Flow embeds it again when it changed."""
+	doc = frappe.get_doc("Flow Knowledge Source", name)
+	doc.content = content
+	doc.save(ignore_permissions=True)
 
 
 def remove_source(name: str) -> None:
