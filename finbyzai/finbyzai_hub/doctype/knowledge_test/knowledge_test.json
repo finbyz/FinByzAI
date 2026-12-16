@@ -58,17 +58,17 @@
    "label": "Expected Facts"
   },
   {
-   "description": "The answer must cite this link",
+   "description": "One link per line. The answer must cite at least one of them.",
    "fieldname": "expected_url",
-   "fieldtype": "Data",
-   "label": "Expected Link"
+   "fieldtype": "Small Text",
+   "label": "Expected Links"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-14 05:25:21.549841",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "name": "Knowledge Test",

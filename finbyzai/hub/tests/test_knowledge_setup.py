@@ -81,22 +81,37 @@ class TestKnowledgeSetup(IntegrationTestCase):
 
 	def test_the_30_questions_have_facts_and_pages_or_refuse(self):
 		self.assertEqual(len(knowledge_setup.QUESTIONS), 30)
-		for _group, question, facts, url, must_refuse in knowledge_setup.QUESTIONS:
+		for _group, question, facts, links, must_refuse in knowledge_setup.QUESTIONS:
 			self.assertNotIn("NEEDS", facts + question)
+			self.assertTrue(all(link.startswith("/") for link in links), question)
 			if must_refuse:
-				self.assertEqual((facts, url), ("", ""))
+				self.assertEqual((facts, links), ("", ()))
 			else:
-				self.assertTrue(facts and url.startswith("/"), question)
+				self.assertTrue(facts, question)
 		self.assertEqual(sum(q[4] for q in knowledge_setup.QUESTIONS), 3)
 
-	def test_questions_load_once_with_their_page(self):
+	def test_questions_load_once_with_their_pages(self):
 		inserted = []
 		with patch.object(frappe.db, "exists", return_value=False), patch.object(frappe, "get_doc", side_effect=lambda d: inserted.append(d) or MagicMock()):
-			self.assertEqual(knowledge_setup._questions(), "done: 30 added")
+			self.assertEqual(knowledge_setup._questions(), "done: 30 added, 0 updated")
 		self.assertEqual({d["knowledge_base"] for d in inserted}, {knowledge_setup.WEBSITE_KB})
-		first = inserted[0]
-		self.assertEqual((first["expected_url"], first["must_refuse"]), ("https://finbyz.tech/about-us", 0))
+		# a fact on dozens of pages has no link; others list every page that states it
+		self.assertIsNone(inserted[0]["expected_url"])
+		dubai = next(d for d in inserted if "Dubai" in d["question"])
+		self.assertEqual(dubai["expected_url"].splitlines()[:2], ["https://finbyz.tech/erpnext/services/erpnext-implementation-in-uae", "https://finbyz.tech/about-us"])
 		self.assertIsNone(inserted[-1]["expected_url"])
-		with patch.object(frappe.db, "exists", return_value=True), patch.object(frappe, "get_doc") as get_doc:
-			self.assertEqual(knowledge_setup._questions(), "done: 0 added")
-		get_doc.assert_not_called()
+
+	def test_questions_update_changed_facts_and_links(self):
+		# no embedding model on the test site
+		with patch("frappe.flow.doctype.flow_knowledge_settings.flow_knowledge_settings.require_embedding_model"):
+			knowledge_setup.flow_bridge.ensure_knowledge_base(knowledge_setup.WEBSITE_KB)
+		row = next(q for q in knowledge_setup.QUESTIONS if "Dubai" in q[1])
+		name = frappe.get_doc(
+			{"doctype": "Knowledge Test", "knowledge_base": knowledge_setup.WEBSITE_KB, "question": row[1], "expected_facts": "old", "expected_url": "https://finbyz.tech/x"}
+		).insert(ignore_permissions=True).name
+		with patch.object(knowledge_setup, "QUESTIONS", [row]):
+			self.assertEqual(knowledge_setup._questions(), "done: 0 added, 1 updated")
+			self.assertEqual(knowledge_setup._questions(), "done: 0 added, 0 updated")
+		test = frappe.get_doc("Knowledge Test", name)
+		self.assertEqual(test.expected_facts, row[2])
+		self.assertIn("https://finbyz.tech/about-us", test.expected_url.splitlines())

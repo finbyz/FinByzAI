@@ -44,7 +44,7 @@ def format_passages(passages: list[dict[str, Any]]) -> str:
 	blocks = []
 	for i, passage in enumerate(passages, 1):
 		head = f"[{i}] {passage.get('title') or ''}"
-		if passage.get("url"):
+		if passage.get("url") and passage["url"] != passage.get("title"):
 			head += f" ({passage['url']})"
 		blocks.append(f"{head}\n{passage.get('text') or ''}")
 	return "\n\n".join(blocks)

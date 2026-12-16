@@ -111,14 +111,16 @@ class TestKnowledge(IntegrationTestCase):
 		for chrome in ("footer@example.com", "Careers", "var x"):
 			self.assertNotIn(chrome, source.content)
 
-	def test_page_content_keeps_main_and_its_header(self):
+	def test_page_content_keeps_main_its_header_and_sections_outside_it(self):
 		page = (
 			"<html><body><header>Site menu</header><main><header><h1>Productify</h1></header>"
-			"<nav>Breadcrumb</nav><p>Timesheets for teams</p></main><footer>Since 2016</footer></body></html>"
+			"<nav>Breadcrumb</nav><p>Timesheets for teams</p></main><section>FAQ: runs on Windows</section>"
+			"<footer>Since 2016</footer></body></html>"
 		)
 		text = sitemap.page_content(page, "https://site.test/p")
 		self.assertIn("Productify", text)
 		self.assertIn("Timesheets for teams", text)
+		self.assertIn("FAQ: runs on Windows", text)
 		for chrome in ("Site menu", "Breadcrumb", "Since 2016"):
 			self.assertNotIn(chrome, text)
 

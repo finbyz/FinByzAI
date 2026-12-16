@@ -27,7 +27,7 @@ from frappe.utils import now_datetime
 from finbyzai.hub import flow_bridge
 from finbyzai.hub.mcp_client import http_client, validate_public_url
 
-TIMEOUT = 20
+TIMEOUT = 60  # some finbyz.tech pages took 38 s to render under load (16 Dec 2026)
 MAX_SITEMAPS = 50
 MAX_PAGES = 2000
 MAX_REDIRECTS = 5
@@ -185,8 +185,8 @@ class SitemapSync:
 
 
 def page_content(markup: str, url: str) -> str:
-	"""Title, address, description and main text of an HTML page, without the site's
-	menu, header and footer. Plain text comes back as it is."""
+	"""Title, address, description and text of an HTML page, without the site's menus,
+	header and footer. Plain text comes back as it is."""
 	from bs4 import BeautifulSoup
 
 	if not HTML_TAG.search(markup):
@@ -197,11 +197,12 @@ def page_content(markup: str, url: str) -> str:
 	description = (meta.get("content") or "").strip() if meta else ""
 	for tag in soup(NOISE_TAGS):
 		tag.decompose()
-	root = soup.find("main") or soup.body or soup
-	# inside <main> a header is the article's own title, so only menus go
-	for tag in root(["nav"] if root.name == "main" else CHROME_TAGS):
-		tag.decompose()
-	text = root.get_text("\n", strip=True)
+	# sections such as the FAQ can sit outside <main>, so the whole body is kept;
+	# inside <main> a header is the article's own title
+	for tag in soup(CHROME_TAGS):
+		if tag.name == "nav" or not tag.find_parent("main"):
+			tag.decompose()
+	text = (soup.body or soup).get_text("\n", strip=True)
 	head = "\n".join(part for part in (title, url, description) if part)
 	return f"{head}\n\n{text}"
 

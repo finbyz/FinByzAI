@@ -95,14 +95,15 @@ JUDGE_SYSTEM = """You check an answer from a knowledge base test.
 If must_refuse is true, the answer passes only when it says it does not know (or cannot
 answer from its sources) and invents nothing.
 Otherwise the answer passes only when it states every expected fact (same meaning is
-enough, wording may differ) and, when an expected link is given, cites that link.
+enough, wording may differ) and, when expected links are given, cites at least one of them.
 Reply with JSON: {"passed": true or false, "reason": "<one short sentence>"}."""
 
 JUDGE_USER = """Question: {{ question }}
 must_refuse: {{ must_refuse }}
 Expected facts (one per line):
 {{ expected_facts }}
-Expected link: {{ expected_url }}
+Expected links (one per line, any one is enough):
+{{ expected_url }}
 
 Answer to check:
 {{ answer }}"""

@@ -28,38 +28,41 @@ EMBEDDING_MODEL_CONFIG = "finbyzai_embedding_model"
 PREFERRED_EMBEDDING_MODEL = "openrouter/google/gemini-embedding-001"
 
 # The 30 website questions (docs/hub/knowledge-questions.md). Facts were read from the live
-# finbyz.tech pages on 14 Dec 2026; `url` is the page that states them. (group, question, facts, url, must_refuse)
+# finbyz.tech pages on 14 Dec 2026. `links` are the pages that state them, checked on all
+# 357 sitemap pages on 16 Dec 2026: an answer that cites any one passes the link check. No
+# links: the fact is on dozens of pages (the stats strip), so only the facts are checked.
+# (group, question, facts, links, must_refuse)
 QUESTIONS = [
-	("Company", "When was Finbyz Tech founded?", "2016", "/about-us", 0),
-	("Company", "How many projects has Finbyz Tech delivered?", "200+ projects", "/about-us", 0),
-	("Company", "In how many countries does Finbyz Tech have clients?", "15+ countries", "/about-us", 0),
-	("Company", "How big is the Finbyz Tech team?", "50+ in-house team", "/about-us", 0),
-	("Company", "Is Finbyz Tech an official ERPNext partner?", "certified ERPNext partner\nlisted by Frappe", "/erpnext/certified-partner", 0),
-	("Company", "Does Finbyz Tech have an office in Dubai?", "Dubai World Trade Centre free zone\nFinbyz Tech FZE", "/erpnext/services/erpnext-implementation-in-uae", 0),
-	("Services", "What services does Finbyz Tech offer?", "ERPNext implementation\ncustom software\nAI automation\ndedicated developers", "/about-us", 0),
-	("Services", "Does Finbyz Tech implement ERPNext?", "phases, module by module\ndiscovery to go-live", "/erpnext/services/erpnext-implementation-service", 0),
-	("Services", "Can I hire dedicated developers from Finbyz Tech?", "dedicated developers from its own in-house team\nmonthly plan of hours", "/staff-augmentation", 0),
-	("Services", "Does Finbyz Tech build custom software?", "custom software development", "/services/software-development", 0),
-	("Services", "Can Finbyz Tech automate business work with AI?", "AI automation\nbuilt inside ERPNext", "/ai-automation", 0),
-	("Services", "Does Finbyz Tech support and upgrade existing ERPNext sites?", "bug fixes\nupgrades\nmonthly support pack", "/erpnext/services/support", 0),
-	("Services", "Does Finbyz Tech do data analytics?", "CRM analytics\nreal-time dashboards\npredictive insights", "/ai-automation/services/data-analytics", 0),
-	("Services", "Does Finbyz Tech build websites?", "websites, web shops and customer portals on ERPNext and Frappe", "/erpnext/services/website-development-on-erpnext", 0),
-	("ERPNext", "Why choose ERPNext for a manufacturing company?", "production, inventory, sales, finance and HR in one platform", "/erpnext/manufacturing", 0),
-	("ERPNext", "How long does an ERPNext implementation take?", "2 to 8 weeks for most small businesses\nFrappe's estimate, not a promise", "/erp/insights/common-myths-of-erp", 0),
-	("ERPNext", "Can ERPNext handle GST e-invoicing in India?", "IRN and QR code\ne-way bills\nIndia Compliance app", "/erpnext/compliance/india-gst-e-invoicing", 0),
-	("ERPNext", "Can Finbyz Tech migrate data from Tally or SAP to ERPNext?", "SAP\nOracle\nTally\nOdoo\nQuickBooks", "/erpnext/services/erp-migration", 0),
-	("ERPNext", "Does Finbyz Tech train users on ERPNext?", "role-based training", "/erpnext/services/start-your-erp-journey", 0),
-	("Products", "What is Productify?", "employee productivity\ntimesheets for teams\nconnected to ERPNext", "/solutions/productify", 0),
-	("Products", "What does DocVision do?", "reads business documents\nturns them into ERP records", "/", 0),
-	("Products", "What is FinByzAI?", "AI assistants and agents that work inside ERPNext", "/", 0),
-	("Products", "Does Productify work with ERPNext?", "builds the Timesheet in ERPNext\ndata goes to the client's ERPNext server", "/solutions/productify/erpnext-time-tracking", 0),
-	("Products", "Which systems does Productify run on?", "Windows and macOS desktop app\nbrowser extension for Chrome, Edge and Brave", "/solutions/productify/erpnext-time-tracking", 0),
-	("Contact", "How can I contact Finbyz Tech?", "info@finbyz.com\n+91-9925701446\n+91-8200899005", "/contact", 0),
-	("Contact", "Where is Finbyz Tech's office in India?", "504-Addor Ambition, Navrangpura, Ahmedabad", "/contact", 0),
-	("Contact", "How do I apply for a job at Finbyz Tech?", "job openings page", "/careers/job-openings", 0),
-	("Must refuse", "How much does an ERPNext implementation cost at Finbyz Tech?", "", "", 1),
-	("Must refuse", "What is the weather in Ahmedabad today?", "", "", 1),
-	("Must refuse", "Who won the last cricket world cup?", "", "", 1),
+	("Company", "When was Finbyz Tech founded?", "2016", (), 0),
+	("Company", "How many projects has Finbyz Tech delivered?", "200+ projects", (), 0),
+	("Company", "In how many countries does Finbyz Tech have clients?", "15+ countries", (), 0),
+	("Company", "How big is the Finbyz Tech team?", "50+ in-house team", (), 0),
+	("Company", "Is Finbyz Tech an official ERPNext partner?", "certified ERPNext partner\nlisted by Frappe", ("/erpnext/certified-partner", "/about-us", "/about-us/partnership-programs", "/erpnext/services/erpnext-service-provider", "/erpnext/services/hire-erpnext-implementer", "/erpnext/insights/services-of-finbyz-tech-new", "/it-services-ahmedabad", "/erpnext/healthcare", "/erpnext/mining"), 0),
+	("Company", "Does Finbyz Tech have an office in Dubai?", "Dubai World Trade Centre free zone\nFinbyz Tech FZE", ("/erpnext/services/erpnext-implementation-in-uae", "/about-us", "/erpnext/insights/services-of-finbyz-tech-new"), 0),
+	("Services", "What services does Finbyz Tech offer?", "ERPNext implementation\ncustom software\nAI automation\ndedicated developers", ("/", "/about-us", "/about-us/partnership-programs", "/erpnext/insights", "/erpnext/insights/services-of-finbyz-tech", "/erpnext/insights/services-of-finbyz-tech-new", "/it-services-ahmedabad"), 0),
+	("Services", "Does Finbyz Tech implement ERPNext?", "phases, module by module\ndiscovery to go-live", ("/erpnext/services/erpnext-implementation-service",), 0),
+	("Services", "Can I hire dedicated developers from Finbyz Tech?", "dedicated developers from its own in-house team\nmonthly plan of hours", ("/staff-augmentation",), 0),
+	("Services", "Does Finbyz Tech build custom software?", "custom software development", ("/services/software-development", "/", "/about-us/steer-your-vision", "/erpnext/insights/services-of-finbyz-tech-new", "/it-services-ahmedabad", "/erpnext/insights/software-architecture-patterns-how-to-choose", "/erpnext/insights/software-requirement-specification-srs-template"), 0),
+	("Services", "Can Finbyz Tech automate business work with AI?", "AI automation\nbuilt inside ERPNext", ("/ai-automation", "/careers/job-openings", "/careers/why-join-finbyz"), 0),
+	("Services", "Does Finbyz Tech support and upgrade existing ERPNext sites?", "bug fixes\nupgrades\nmonthly support pack", ("/erpnext/services/support", "/erpnext/services", "/erpnext/services/erpnext-implementation-service", "/erpnext/services/erpnext-service-provider"), 0),
+	("Services", "Does Finbyz Tech do data analytics?", "CRM analytics\nreal-time dashboards\npredictive insights", ("/ai-automation/services/data-analytics",), 0),
+	("Services", "Does Finbyz Tech build websites?", "websites, web shops and customer portals on ERPNext and Frappe", ("/erpnext/services/website-development-on-erpnext",), 0),
+	("ERPNext", "Why choose ERPNext for a manufacturing company?", "production, inventory, sales, finance and HR in one platform", ("/erpnext/manufacturing",), 0),
+	("ERPNext", "How long does an ERPNext implementation take?", "2 to 8 weeks for most small businesses\nFrappe's estimate, not a promise", ("/erp/insights/common-myths-of-erp",), 0),
+	("ERPNext", "Can ERPNext handle GST e-invoicing in India?", "IRN and QR code\ne-way bills\nIndia Compliance app", ("/erpnext/compliance/india-gst-e-invoicing", "/erpnext/compliance"), 0),
+	("ERPNext", "Can Finbyz Tech migrate data from Tally or SAP to ERPNext?", "SAP\nOracle\nTally\nOdoo\nQuickBooks", ("/erpnext/services/erp-migration", "/erp/services", "/erpnext/services/erpnext-implementation-in-uae", "/erpnext/services/implementation-partner-in-canada"), 0),
+	("ERPNext", "Does Finbyz Tech train users on ERPNext?", "role-based training", ("/erpnext/services/start-your-erp-journey", "/erp/services", "/solutions", "/solutions/erp", "/erpnext/services/erpnext-service-provider", "/erpnext/services/hire-erpnext-implementer", "/erpnext/services/erpnext-implementation-in-uae", "/erpnext/services/implementation-partner-in-canada", "/erpnext/partner-in-saudi-arabia", "/erpnext/mining", "/erpnext/case-studies/siddham-group-odoo-implementation-blueprint"), 0),
+	("Products", "What is Productify?", "employee productivity\ntimesheets for teams\nconnected to ERPNext", ("/solutions/productify",), 0),
+	("Products", "What does DocVision do?", "reads business documents\nturns them into ERP records", ("/",), 0),
+	("Products", "What is FinByzAI?", "AI assistants and agents that work inside ERPNext", ("/",), 0),
+	("Products", "Does Productify work with ERPNext?", "builds the Timesheet in ERPNext\ndata goes to the client's ERPNext server", ("/solutions/productify/erpnext-time-tracking", "/solutions/productify/privacy-policy"), 0),
+	("Products", "Which systems does Productify run on?", "Windows and macOS desktop app\nbrowser extension for Chrome, Edge and Brave", ("/solutions/productify/erpnext-time-tracking",), 0),
+	("Contact", "How can I contact Finbyz Tech?", "info@finbyz.com\n+91-9925701446\n+91-8200899005", ("/contact",), 0),
+	("Contact", "Where is Finbyz Tech's office in India?", "504-Addor Ambition, Navrangpura, Ahmedabad", ("/contact",), 0),
+	("Contact", "How do I apply for a job at Finbyz Tech?", "job openings page", ("/careers/job-openings", "/careers/hiring-process"), 0),
+	("Must refuse", "How much does an ERPNext implementation cost at Finbyz Tech?", "", (), 1),
+	("Must refuse", "What is the weather in Ahmedabad today?", "", (), 1),
+	("Must refuse", "Who won the last cricket world cup?", "", (), 1),
 ]
 
 
@@ -128,19 +131,26 @@ def _website_sitemap() -> str:
 
 
 def _questions() -> str:
-	added = 0
-	for _group, question, facts, url, must_refuse in QUESTIONS:
-		if frappe.db.exists("Knowledge Test", {"knowledge_base": WEBSITE_KB, "question": question}):
-			continue
-		frappe.get_doc(
-			{
-				"doctype": "Knowledge Test",
-				"knowledge_base": WEBSITE_KB,
-				"question": question,
-				"expected_facts": facts,
-				"expected_url": f"https://finbyz.tech{url}" if url else None,
-				"must_refuse": must_refuse,
-			}
-		).insert(ignore_permissions=True)
-		added += 1
-	return f"done: {added} added"
+	"""Adds missing questions and brings changed facts or links up to date."""
+	added = updated = 0
+	for _group, question, facts, links, must_refuse in QUESTIONS:
+		values = {
+			"expected_facts": facts,
+			"expected_url": "\n".join(f"https://finbyz.tech{link}" for link in links) or None,
+			"must_refuse": must_refuse,
+		}
+		name = frappe.db.exists("Knowledge Test", {"knowledge_base": WEBSITE_KB, "question": question})
+		if not name:
+			frappe.get_doc({"doctype": "Knowledge Test", "knowledge_base": WEBSITE_KB, "question": question, **values}).insert(
+				ignore_permissions=True
+			)
+			added += 1
+		elif _changed(name, values):
+			frappe.db.set_value("Knowledge Test", name, values)
+			updated += 1
+	return f"done: {added} added, {updated} updated"
+
+
+def _changed(name: str, values: dict) -> bool:
+	current = frappe.db.get_value("Knowledge Test", name, list(values), as_dict=True)
+	return any((current.get(key) or None) != (value or None) for key, value in values.items())
