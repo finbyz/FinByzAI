@@ -3,6 +3,27 @@
 38 AI Agents. "AI Function" = already routed by the AgentService shim to a hub AI Function (one-shot, Flow Model keys).
 "Old engine" = still runs on the LangChain agent code and must move to Flow (TASK41809). KB = knowledge base used.
 
+## Status 16 Dec 2026
+
+From Mukesh's comments on TASK41809 and the code on `version-16`:
+
+- On a copy of production data, all 26 agents linked to AI Functions ran with a live model.
+- Chat Agent, Person Research and Related Links Finder Agent are declared as Flow agents but still run on the old
+  engine: no run-as user is set. They get a live run, `flow_run_as` and a relink once the website base is full
+  (TASK41808).
+- Finbyz Bot (`chatforge/finbyz_bot`) is disabled on production until the website base passes its questions.
+- Flow tools, synced as Flow Tools on migrate: `chatforge/create_crm_lead`, `chatforge/create_chatbot_lead`,
+  `ai_crm/generate_email_image`, `ai_crm/get_youtube_video_transcription`, and the Productify tools in productivity_next:
+  `whoami`, `team_activity`, `work_time`, `task_status`, `project_status` (bf0c993). The Productify tools were checked
+  on finbyz-dev only, with no live agent run.
+- The email builder makes images through the hub function `email_image`, not the old LangChain tool
+  (finbyzreach c3f9f7a, not pushed).
+- `AgentService` loads LangChain only for an agent that is not linked; the first use per agent is written to the
+  `finbyzai.legacy_agents` log (finbyzai 5ce646c). The workflow builder and the hub no longer load LangChain when
+  imported.
+
+The 14 Dec inventory below is kept for the record.
+
 ## Already on AI Functions (24)
 AI Resume Ranker, Client Report Mailer Agent, Code Snippet Content Writer Agent, Code Snippet Page Generator Agent,
 Code Snippet To NextJs Page Agent, Company Research, Content Research Agent, Content Revision Agent, Email Builder
@@ -38,7 +59,7 @@ Rules the converter follows: a URL-tool agent converts only with 3 steps or fewe
 `finbyzai_functions` hook as `prepare_inputs`; page reads stay on the finbyz.tech hosts.
 
 "Extract main content from url" maps to Flow's built-in web_fetch. Create CRM Lead, Generate Email Image and
-Get Youtube Video Transcription are `@tool` functions in chatforge and ai_crm (branches `hub/5-flow-tools`, not merged).
+Get Youtube Video Transcription are `@tool` functions in chatforge and ai_crm (merged and deployed by 16 Dec).
 
 Not verified: no converted agent or function was run with a live model in this round, and the dry run on finbyz-dev
 (older than production) did not match production's agent settings.

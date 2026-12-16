@@ -53,7 +53,10 @@ still on the old engine are converted and the owner apps stop calling it. See `c
 [[NEEDS: the domain steps (Aircall, Asana, Instagram, abandoned cart, email tracking) that move out
 to engine apps, and where each one lands.]]
 
-[[NEEDS: what replaces LLM records for image AI Functions.]]
+Image AI Functions use Flow Models, as text functions do. An app declares an image function with
+an `image_models` list; on migrate the hub sets the function's model to the first enabled Flow
+Model in that list (`finbyzai/hub/registry.py`). Examples: `email_image` and `social_media_image`
+in ai_crm. No image function reads an LLM record.
 
 ## Rollback
 
