@@ -6,9 +6,9 @@ page repeats. The sync reads the page anyway to see if it changed, so Flow does 
 it again, and the shared footer does not crowd out the answer in search. The source keeps
 the page address, so answers cite it.
 
-Pages are read a few at a time and committed in batches, so Flow starts embedding while
-the rest is read, and one bad page does not undo the others. A page is embedded again only
-when its text changes.
+Pages are read a few at a time and committed in batches of 24, and each batch is embedded
+by one job while the rest is read (see flow_bridge.ingest_sources). One bad page does not
+undo the others. A page is embedded again only when its text changes.
 """
 
 from __future__ import annotations
@@ -84,6 +84,7 @@ class SitemapSync:
 		self.doc, self.fetch = doc, fetch
 		self.counts = {"added": 0, "updated": 0, "removed": 0, "unchanged": 0, "failed": 0}
 		self.errors: list[str] = []
+		self.to_ingest: list[str] = []
 		self.known = {
 			row.url: row
 			for row in frappe.get_all(
@@ -103,10 +104,19 @@ class SitemapSync:
 			batch = urls[start : start + BATCH]
 			for url, result in zip(batch, _fetch_many(batch, self.fetch), strict=True):
 				self._guarded(url, self._sync_page, url, due[url], result)
-			_commit()  # Flow embeds this batch while the next one is read
+			self._queue_ingestion()
+			_commit()  # the batch is embedded while the next one is read
 		for url, row in self.known.items():
 			if url not in entries:
 				self._guarded(url, self._remove, row)
+
+	def _queue_ingestion(self) -> None:
+		"""One embedding job per batch, not Flow's one per page: see flow_bridge.ingest_sources."""
+		if self.to_ingest:
+			frappe.enqueue(
+				"finbyzai.hub.flow_bridge.ingest_sources", queue="long", enqueue_after_commit=True, names=self.to_ingest
+			)
+			self.to_ingest = []
 
 	def summary(self) -> str:
 		text = ", ".join(f"{key} {value}" for key, value in self.counts.items())
@@ -165,7 +175,8 @@ class SitemapSync:
 		if replace:
 			row.flow_source = self._new_source(final_url, content)
 		else:
-			flow_bridge.set_source_content(old_source, content)
+			flow_bridge.set_source_content(old_source, content, ingest=False)
+			self.to_ingest.append(old_source)
 		frappe.db.set_value(
 			"Knowledge Sitemap Page",
 			row.name,
@@ -181,7 +192,11 @@ class SitemapSync:
 		self.counts["removed"] += 1
 
 	def _new_source(self, final_url: str, content: str) -> str:
-		return flow_bridge.add_source(self.doc.knowledge_base, "Text", final_url, url=final_url, content=content, auto_sync=0)
+		name = flow_bridge.add_source(
+			self.doc.knowledge_base, "Text", final_url, ingest=False, url=final_url, content=content, auto_sync=0
+		)
+		self.to_ingest.append(name)
+		return name
 
 
 def page_content(markup: str, url: str) -> str:

@@ -372,8 +372,9 @@ def ensure_knowledge_base(title: str, description: str | None = None) -> str:
 	return title
 
 
-def add_source(knowledge_base: str, source_type: str, title: str, **fields) -> str:
-	"""Create a Flow Knowledge Source; Flow queues its ingestion. Returns its name."""
+def add_source(knowledge_base: str, source_type: str, title: str, *, ingest: bool = True, **fields) -> str:
+	"""Create a Flow Knowledge Source and return its name. Flow queues its ingestion, unless
+	`ingest` is False: then the caller passes it to `ingest_sources`."""
 	doc = frappe.get_doc(
 		{
 			"doctype": "Flow Knowledge Source",
@@ -382,15 +383,40 @@ def add_source(knowledge_base: str, source_type: str, title: str, **fields) -> s
 			"title": title[:140],
 			**fields,
 		}
-	).insert(ignore_permissions=True)
+	)
+	doc.flags.skip_auto_ingest = not ingest
+	doc.insert(ignore_permissions=True)
 	return doc.name
 
 
-def set_source_content(name: str, content: str) -> None:
-	"""New text for a Text source; Flow embeds it again when it changed."""
+def set_source_content(name: str, content: str, *, ingest: bool = True) -> None:
+	"""New text for a Text source. Flow embeds it again when it changed, unless `ingest` is
+	False: then the caller passes it to `ingest_sources`."""
 	doc = frappe.get_doc("Flow Knowledge Source", name)
 	doc.content = content
+	doc.flags.skip_auto_ingest = not ingest
 	doc.save(ignore_permissions=True)
+	if not ingest:
+		doc.db_set("status", "Pending", update_modified=False)
+
+
+def ingest_sources(names: list[str]) -> None:
+	"""Embed Flow sources one after another in this one job.
+
+	A worker forks a new process for each job, and each new process pays the model library's
+	start-up before its first embedding call (about 7 s on 16 Dec 2026: the import, and a
+	download of its price list). Flow queues one job per source, so a site of hundreds of
+	pages spends most of its time starting up. Sources that no longer exist are skipped; a
+	failed source is marked Failed by Flow and the rest go on."""
+	from frappe.flow.knowledge.ingest import ingest_source
+
+	for name in names:
+		if not frappe.db.exists("Flow Knowledge Source", name):
+			continue
+		try:
+			ingest_source(name)
+		except Exception:
+			frappe.log_error(title=f"Flow Knowledge Source {name} was not embedded")
 
 
 def remove_source(name: str) -> None:

@@ -42,6 +42,8 @@ class TestKnowledge(IntegrationTestCase):
 		)
 		self.ingest = self.stack.enter_context(patch("frappe.flow.knowledge.ingest.enqueue_ingestion"))
 		self.stack.enter_context(patch("frappe.flow.knowledge.ingest.purge_source"))
+		# the sitemap sync queues one embedding job per batch
+		self.batches = self.stack.enter_context(patch.object(sitemap.frappe, "enqueue"))
 		self.addCleanup(self.stack.close)
 		flow_bridge.ensure_knowledge_base(KB)
 		frappe.db.set_single_value(ledger.SETTINGS, "kill_switch", 0)
@@ -63,6 +65,9 @@ class TestKnowledge(IntegrationTestCase):
 		)
 		counts = sitemap.sync_sitemap(name, fetch=site)
 		self.assertEqual(counts["added"], 2)
+		# one batch job for both pages, none of Flow's per-page jobs
+		self.assertEqual(self.batch_names(), [{self.sources()[url] for url in ("https://site.test/a", "https://site.test/b/")}])
+		self.ingest.assert_not_called()
 		# Flow reads the address after the redirect
 		self.assertEqual(set(self.sources()), {"https://site.test/a", "https://site.test/b/"})
 		self.assertEqual(frappe.db.get_value("Knowledge Sitemap", name, "status"), "Synced")
@@ -75,11 +80,13 @@ class TestKnowledge(IntegrationTestCase):
 		site.pages = {"https://site.test/a": "2026-12-01"}
 		site.bodies["https://site.test/a"] = "new text of a"
 		source_a = self.sources()["https://site.test/a"]
-		self.ingest.reset_mock()
+		self.batches.reset_mock()
 		counts = sitemap.sync_sitemap(name, fetch=site)
 		self.assertEqual((counts["updated"], counts["removed"]), (1, 1))
 		self.assertEqual(self.sources(), {"https://site.test/a": source_a})
-		self.ingest.assert_called_once()
+		self.assertEqual(self.batch_names(), [{source_a}])
+		self.assertEqual(frappe.db.get_value("Flow Knowledge Source", source_a, "status"), "Pending")
+		self.ingest.assert_not_called()
 
 		# a page that now redirects gets a new source on the new address
 		site.pages = {"https://site.test/a": "2026-12-02"}
@@ -131,9 +138,9 @@ class TestKnowledge(IntegrationTestCase):
 		source = self.sources()["https://site.test/d"]
 		# a new lastmod with the same text embeds nothing
 		site.pages = {"https://site.test/d": "2026-11-02"}
-		self.ingest.reset_mock()
+		self.batches.reset_mock()
 		self.assertEqual(sitemap.sync_sitemap(name, fetch=site)["unchanged"], 1)
-		self.ingest.assert_not_called()
+		self.batches.assert_not_called()
 		self.assertEqual(frappe.db.get_value("Knowledge Sitemap Page", {"sitemap": name}, "lastmod"), "2026-11-02")
 		# a source from before pages became Text sources is replaced, even with the same lastmod
 		frappe.db.set_value("Flow Knowledge Source", source, "source_type", "URL")
@@ -159,6 +166,20 @@ class TestKnowledge(IntegrationTestCase):
 		doc = frappe.get_doc("Knowledge Sitemap", name)
 		self.assertEqual(doc.status, "Synced")
 		self.assertIn("https://site.test/bad: timed out", doc.last_result)
+
+	def test_ingest_sources_runs_each_skips_missing_and_goes_on_after_a_failure(self):
+		kb = flow_bridge.ensure_knowledge_base("hubtest-kb-ingest")
+		first, second = (flow_bridge.add_source(kb, "Text", title, ingest=False, content=title) for title in ("e", "f"))
+		with patch("frappe.flow.knowledge.ingest.ingest_source", side_effect=[RuntimeError("provider down"), None]) as ingest:
+			flow_bridge.ingest_sources([first, "no-such-source", second])
+		self.assertEqual([c.args[0] for c in ingest.call_args_list], [first, second])
+
+	def batch_names(self) -> list[set]:
+		return [
+			set(c.kwargs["names"])
+			for c in self.batches.call_args_list
+			if c.args and c.args[0] == "finbyzai.hub.flow_bridge.ingest_sources"
+		]
 
 	def test_include_and_exclude_patterns(self):
 		pages = {"https://x.test/erpnext/a": None, "https://x.test/blog/b": None, "https://x.test/erpnext/old/c": None}
