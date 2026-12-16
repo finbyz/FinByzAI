@@ -105,6 +105,18 @@ class TestWorkflowAIAuthoring(IntegrationTestCase):
 		self.assertEqual(run.call_args.args, ("workflow_builder_generator", {"user_request": "Build it", "query": "Build it"}))
 		self.assertEqual((usage.usage["input_tokens"], usage.usage["output_tokens"]), (120, 30))
 
+	def test_old_engine_usage_reaches_the_usage_callback(self):
+		from types import SimpleNamespace
+
+		from finbyzai.workflow_builder.ai_authoring import _langchain_handlers, _UsageCallback
+
+		usage, other = _UsageCallback(), object()
+		handler, kept = _langchain_handlers([usage, other])
+		self.assertIs(kept, other)
+		message = SimpleNamespace(usage_metadata={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10})
+		handler.on_llm_end(SimpleNamespace(generations=[[SimpleNamespace(message=message)]]))
+		self.assertEqual(usage.usage, {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10})
+
 	def test_response_schema_rejects_unknown_node_types(self):
 		schema = _response_schema(["trigger.manual"])
 		with self.assertRaisesRegex(AutomationError, "schema validation"):

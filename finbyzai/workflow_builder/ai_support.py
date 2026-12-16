@@ -13,7 +13,6 @@ from frappe import _
 from frappe.query_builder.functions import Sum
 from frappe.utils import add_to_date, cint, flt, now_datetime, strip_html_tags, today
 from jsonschema import Draft202012Validator
-from langchain_core.messages import HumanMessage, SystemMessage
 
 from .configuration import ai_actions_enabled, int_setting
 from .errors import AutomationError
@@ -1065,6 +1064,9 @@ def _invoke_profile(snapshot: dict, config: dict, context: dict, sources: list[d
 	if hasattr(llm, "model_copy"):
 		llm = llm.model_copy(update=updates)
 	system, human = _provider_prompt(snapshot, config, context, sources, schema)
+	# only workflows pinned to an old LLM record come here; LangChain loads only for them
+	from langchain_core.messages import HumanMessage, SystemMessage
+
 	return llm.invoke([SystemMessage(content=system), HumanMessage(content=human)])
 
 

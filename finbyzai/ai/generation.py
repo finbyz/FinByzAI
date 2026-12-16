@@ -5,7 +5,6 @@ import re
 import frappe
 import litellm
 from finbyzai.permission_messages import check_doc_permission
-from langchain_litellm import ChatLiteLLM
 from litellm.llms.anthropic.chat.transformation import AnthropicConfig
 from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import VertexGeminiConfig
 
@@ -132,24 +131,6 @@ class GenerationPolicy:
         ))
 
 
-class ProviderChatLiteLLM(ChatLiteLLM):
-    thinking_level: str = "Default"
-
-    @property
-    def _identifying_params(self):
-        return {**super()._identifying_params, "thinking_level": self.thinking_level}
-
-    def completion_with_retry(self, run_manager=None, **kwargs):
-        level = kwargs.pop("thinking_level", self.thinking_level)
-        params = GenerationPolicy(kwargs.get("model") or self.model).resolve(kwargs, level)
-        return super().completion_with_retry(run_manager=run_manager, **params)
-
-    async def acompletion_with_retry(self, run_manager=None, **kwargs):
-        level = kwargs.pop("thinking_level", self.thinking_level)
-        params = GenerationPolicy(kwargs.get("model") or self.model).resolve(kwargs, level)
-        return await super().acompletion_with_retry(run_manager=run_manager, **params)
-
-
 def normalize_level(level):
     level = str(level or "Default").title()
     if level not in LEVELS:
@@ -169,3 +150,12 @@ def generation_capabilities(model):
     check_doc_permission(frappe.get_doc("LLM", model), "read")
     policy = GenerationPolicy(model)
     return {"thinking_levels": policy.levels, "ignores_sampling": policy.ignores_sampling}
+
+
+def __getattr__(name):
+    # ProviderChatLiteLLM is old-engine LangChain code: import it only when asked for
+    if name == "ProviderChatLiteLLM":
+        from finbyzai.ai.provider_chat_model import ProviderChatLiteLLM
+
+        return ProviderChatLiteLLM
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

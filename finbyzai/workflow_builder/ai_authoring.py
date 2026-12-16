@@ -11,12 +11,6 @@ from frappe import _
 from frappe.utils import add_to_date, cint, now_datetime, strip_html_tags
 from jsonschema import Draft202012Validator
 
-try:  # pragma: no cover - import shape varies across langchain builds
-	from langchain_core.callbacks import BaseCallbackHandler
-except Exception:  # pragma: no cover
-	class BaseCallbackHandler:  # type: ignore
-		pass
-
 from . import authoring, registry
 from .configuration import (
 	ai_authoring_editor_agent,
@@ -1108,15 +1102,16 @@ def _recover_unparsed_completion(exc):
 	return text[start : end + 1]
 
 
-class _UsageCallback(BaseCallbackHandler):
+class _UsageCallback:
 	"""Collects token usage from the agent's LLM call.
 
+	A hub AI Function adds its AI Call's tokens. On the old engine
 	``agent_service.invoke`` returns only the parsed output, so provider token
-	counts are read off the raw ``on_llm_end`` response instead.
+	counts are read off the raw ``on_llm_end`` response, through the LangChain
+	handler that ``_langchain_handlers`` wraps around this object.
 	"""
 
 	def __init__(self):
-		super().__init__()
 		self.usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
 
 	def on_llm_end(self, response, **kwargs):  # noqa: ARG002
@@ -1229,11 +1224,27 @@ def _invoke_authoring_function(function: str, prompt: str, context_vars: dict, c
 	return result["output"]
 
 
+def _langchain_handlers(callbacks: list) -> list:
+	"""LangChain handlers for the old engine, which alone needs LangChain: each _UsageCallback
+	gets a handler that passes on_llm_end on to it."""
+	from langchain_core.callbacks import BaseCallbackHandler
+
+	class _Forward(BaseCallbackHandler):
+		def __init__(self, target):
+			super().__init__()
+			self.target = target
+
+		def on_llm_end(self, response, **kwargs):
+			self.target.on_llm_end(response, **kwargs)
+
+	return [_Forward(callback) if isinstance(callback, _UsageCallback) else callback for callback in callbacks]
+
+
 def _invoke_authoring_agent(agent, prompt: str, context_vars: dict, callbacks: list):
 	if function := getattr(agent, "ai_function", None):
 		return _invoke_authoring_function(function, prompt, context_vars, callbacks)
 	try:
-		return agent.agent_service.invoke(query=prompt, callbacks=callbacks, **context_vars)
+		return agent.agent_service.invoke(query=prompt, callbacks=_langchain_handlers(callbacks), **context_vars)
 	except Exception as exc:
 		recovered = _recover_unparsed_completion(exc)
 		if recovered is None:

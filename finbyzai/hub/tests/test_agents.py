@@ -172,7 +172,8 @@ class TestAgentShim(IntegrationTestCase):
 		import sys
 
 		code = (
-			"import sys; import finbyzai.ai.agent.agent_service, finbyzai.ai.doctype.ai_agent.ai_agent; "
+			"import sys; import finbyzai.ai.agent.agent_service, finbyzai.ai.doctype.ai_agent.ai_agent, "
+			"finbyzai.workflow_builder.ai_support, finbyzai.workflow_builder.ai_authoring; "
 			"print(sorted({m.split('.')[0] for m in sys.modules if m.startswith(('langchain', 'langgraph'))}))"
 		)
 		out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
