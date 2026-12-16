@@ -7,6 +7,8 @@ from frappe.tests import IntegrationTestCase
 from finbyzai.ai.agent import agent_service
 from finbyzai.hub import email_tool, flow_bridge
 
+LEGACY = "finbyzai.ai.agent.legacy_agent_service"
+
 EMAIL = "hub-email-test@example.com"
 
 
@@ -133,6 +135,48 @@ class TestAgentShim(IntegrationTestCase):
 	def test_flow_input_joins_named_inputs(self):
 		text = agent_service._flow_input("Write a post", {"topic": "ERP", "tone": "", "company_name": "X"})
 		self.assertEqual(text, "Write a post\n\nTopic:\nERP\n\nCompany Name:\nX")
+
+	def test_linked_agents_run_without_the_old_engine(self):
+		doc = frappe.new_doc("AI Agent")
+		doc.update({"title": "hubtest linked", "ai_function": "some_function"})
+		# None in sys.modules makes any import of the old engine or LangChain fail
+		blocked = {name: None for name in (LEGACY, "langchain_core", "langchain_classic", "langchain_litellm")}
+		with patch.dict("sys.modules", blocked), patch("finbyzai.hub.functions.run_function") as run:
+			run.return_value = {"output": {"title": "ERP"}, "ai_call": None}
+			self.assertEqual(agent_service.AgentService(doc).invoke(topic="ERP").title, "ERP")
+			run.assert_called_once_with("some_function", {"topic": "ERP"})
+			doc.ai_function, doc.flow_agent = None, "some/agent"
+			with patch.object(flow_bridge, "run_agent_and_wait", return_value="done") as wait:
+				self.assertEqual(agent_service.AgentService(doc).invoke("Hi", topic="ERP"), "done")
+		self.assertEqual(wait.call_args.args, ("some/agent", "Hi\n\nTopic:\nERP"))
+
+	def test_unlinked_agent_runs_on_the_old_engine(self):
+		doc = frappe.new_doc("AI Agent")
+		doc.title = "hubtest old engine"
+		with patch(f"{LEGACY}.LegacyAgentService") as legacy:
+			service = agent_service.AgentService(doc)
+			service.invoke("Hi", topic="ERP")
+			service.get_llm()
+		legacy.assert_called_once_with(doc)  # built once, on first use
+		legacy.return_value.invoke.assert_called_once_with("Hi", topic="ERP")
+		legacy.return_value.get_llm.assert_called_once_with()
+
+	def test_agent_as_tool_keeps_the_hub_routing(self):
+		doc = frappe.new_doc("AI Agent")
+		doc.update({"title": "hubtest tool", "ai_function": "some_function"})
+		service = agent_service.AgentService(doc)
+		self.assertIs(service.as_tool().agent_service, service)
+
+	def test_importing_the_service_does_not_load_langchain(self):
+		import subprocess
+		import sys
+
+		code = (
+			"import sys; import finbyzai.ai.agent.agent_service, finbyzai.ai.doctype.ai_agent.ai_agent; "
+			"print(sorted({m.split('.')[0] for m in sys.modules if m.startswith(('langchain', 'langgraph'))}))"
+		)
+		out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+		self.assertEqual(out.stdout.strip(), "[]")
 
 	def test_wait_returns_output_and_fails_on_failed_run(self):
 		def fake_value(status, output="", error=""):

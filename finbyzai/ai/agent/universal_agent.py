@@ -1,12 +1,13 @@
 from typing import List, Optional, Union
 from finbyzai.ai.agent.agent_service import AgentService
+from finbyzai.ai.agent.legacy_agent_service import LegacyAgentService
 from frappe.model.document import Document
 from langchain_core.tools import BaseTool
 import re
 import frappe
 
 
-class UniversalReactAgent(AgentService):
+class UniversalReactAgent(LegacyAgentService):
     """
     Universal React Agent that can handle any type of sub-agent:
     - React Agents
