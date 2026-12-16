@@ -207,14 +207,19 @@ def _as_user(user: str | None) -> Iterator[None]:
 # --- usage ---------------------------------------------------------------
 
 
-def read_usage(session: str, since_seq: int = 0, *, client=None) -> list[dict[str, Any]]:
+def read_usage(
+	session: str, since_seq: int = 0, *, client=None, check_permission: bool = True
+) -> list[dict[str, Any]]:
 	"""One row per model call in Flow Session `session` after log entry `since_seq`.
 
 	Each row has seq, subagent_id, purpose, standalone and the token and cost fields.
 	Flow's usage event has no model, so take it from the session. Sub-agent calls are
-	included, as Flow counts them in Flow Run.usage too.
+	included, as Flow counts them in Flow Run.usage too. The usage collector passes
+	`check_permission=False`: it runs as whoever ended the run, which for a guest chat is
+	Guest, who may not read the session yet whose spend must still be logged.
 	"""
-	frappe.has_permission("Flow Session", "read", session, throw=True)
+	if check_permission:
+		frappe.has_permission("Flow Session", "read", session, throw=True)
 	if client is None:
 		from frappe.flow.daemon.client import DaemonClient
 

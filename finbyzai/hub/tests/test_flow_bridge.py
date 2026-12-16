@@ -81,6 +81,19 @@ class TestFlowBridge(IntegrationTestCase):
 		self.assertEqual(daemon.calls, [("no-such-session", 0, "all")])
 		self.assertEqual([row["seq"] for row in flow_bridge.read_usage("no-such-session", 2, client=daemon)], [4])
 
+	def test_read_usage_checks_permission_unless_the_collector_asks(self):
+		daemon = FakeDaemon([{"seq": 1, "type": "usage", "input_tokens": 5, "output_tokens": 1}])
+		frappe.set_user("Guest")
+		try:
+			# refused either way: no read right, or (for a missing session) not found
+			with self.assertRaises((frappe.PermissionError, frappe.DoesNotExistError)):
+				flow_bridge.read_usage("no-such-session", client=daemon)
+			# a guest chat's run ends as Guest, and its spend is still logged
+			rows = flow_bridge.read_usage("no-such-session", client=daemon, check_permission=False)
+			self.assertEqual([row["seq"] for row in rows], [1])
+		finally:
+			frappe.set_user("Administrator")
+
 	def test_get_model_and_litellm_kwargs(self):
 		make_model()
 		config = flow_bridge.get_model(MODEL)

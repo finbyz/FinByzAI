@@ -32,7 +32,8 @@ def collect_session_usage(session: str, flow_run: str | None = None, *, client=N
 	keep a row from being counted twice."""
 	info = flow_bridge.session_info(session)
 	since = last_logged_seq(session)
-	rows = flow_bridge.read_usage(session, since, client=client)
+	# a background job: the run's ender may be Guest (guest and portal chats), so no read check
+	rows = flow_bridge.read_usage(session, since, client=client, check_permission=False)
 	run_name = flow_run or frappe.db.get_value("Flow Run", {"session": session}, "name", order_by="creation desc")
 	run = frappe.db.get_value("Flow Run", run_name, ["reference_doctype", "reference_name"], as_dict=True) or {}
 	api_key = None
