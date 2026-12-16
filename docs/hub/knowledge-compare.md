@@ -8,6 +8,7 @@ Status 16 Dec 2026. This page states what was measured, where, and what still ne
 |---|---|---|---|
 | Flow, before the fixes (16.2.8) | 116 of 356 | 4 of 30 | Mukesh, copy of production data, 16 Dec 2026 |
 | Flow, after the fixes, short test base | 43 of 43 | 16 of 30 | finbyz-dev, 16 Dec 2026, stand-in embeddings and free model |
+| Same, sources labelled by link (8d0767b) | 43 of 43 | 23 of 30 | finbyz-dev, 16 Dec 2026, same setup |
 | Flow, after the fixes, full base, production models | [[NEEDS: live run]] | [[NEEDS: live run]] | not run |
 | Pinecone (old bot) | not applicable | [[NEEDS: live run]] | not run |
 
@@ -84,6 +85,17 @@ Why the 14 failed (from the judge's reasons):
 - Question 16: the site gives two answers. The ERPNext implementation service page says three to five months for a mid-size company; the ERP myths article says 2 to 8 weeks. The test expects the article. [[NEEDS: Mukesh to say which one is right]]
 - Question 25: the contact page has two phone numbers; the answer gave one, the test wants both.
 - Question 24: the right page (ERPNext time tracking) says Windows, but the answer did not.
+
+Second run, after commit 8d0767b (each source in the prompt is labelled "Source: <link>", not "[1]"): 23 of 30 passed, in 9 min 45 s. Questions 5, 8, 9, 10, 17, 19 and 26 now pass; no question that passed before failed. Still failing:
+
+| Cause | Questions |
+|---|---|
+| The site gives two answers (see question 16 above) | 16 |
+| One of two phone numbers | 25 |
+| "Windows and macOS" left out | 24 |
+| A fact left out | 12, 21, 22, 23 |
+
+Questions 12 and 21 still cite no link. The same free model answers and judges; one run per setup, so a question or two may change from run to run.
 
 Not measured: the full sitemap with the batch fix, real embeddings (gemini-embedding-001), the production answer and judge models, and the Pinecone bot.
 
