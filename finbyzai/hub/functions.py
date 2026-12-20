@@ -106,7 +106,10 @@ class FunctionCall:
 			return {"role": "user", "content": text}
 		url = str(url).strip()
 		# any other value is plain context for the prompt, as before
-		if not url.startswith(("https://", "data:image/")) or len(url) > MAX_IMAGE_URL_LENGTH:
+		if url.startswith("data:image/") and len(url) > MAX_IMAGE_URL_LENGTH:
+			# never send the text alone: the model would answer as if it had read an image
+			frappe.throw(_("The image is too large to read. Use an image under 5 MB."))
+		if not url.startswith(("https://", "data:image/")):
 			return {"role": "user", "content": text}
 		return {
 			"role": "user",
