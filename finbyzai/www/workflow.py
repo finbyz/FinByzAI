@@ -10,16 +10,22 @@ from finbyzai.workflow_builder.constants import AUTOMATION_ROLES
 no_cache = 1
 
 
-def _require_access() -> None:
+def _require_access(allowed_roles: set | None = None, what: str | None = None) -> None:
 	if frappe.session.user == "Guest":
 		_redirect(f"/login?{urlencode({'redirect-to': frappe.local.request.full_path or '/workflow'})}")
-	allowed_roles = set().union(*AUTOMATION_ROLES.values())
+	allowed_roles = allowed_roles or set().union(*AUTOMATION_ROLES.values())
 	if not allowed_roles.intersection(frappe.get_roles()):
-		frappe.throw(role_refusal_text(_("open the workflow builder"), allowed_roles), frappe.PermissionError)
+		frappe.throw(role_refusal_text(what or _("open the workflow builder"), allowed_roles), frappe.PermissionError)
 
 
 def get_context():
-	_require_access()
+	return build_context()
+
+
+def build_context(allowed_roles: set | None = None, what: str | None = None):
+	"""The page context, after the access check. Kept apart from get_context, which Frappe would
+	hand the page context to if it took arguments."""
+	_require_access(allowed_roles, what)
 	csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()
 	boot = get_boot()

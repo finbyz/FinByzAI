@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="FinByz AI">
+  <rect width="64" height="64" rx="14" fill="#0B2545"/>
+  <text x="11" y="44" font-family="Georgia, 'Times New Roman', serif" font-size="27" font-weight="700" fill="#FFFFFF">AI</text>
+  <path d="M48 10l2.6 6.4L57 19l-6.4 2.6L48 28l-2.6-6.4L39 19l6.4-2.6z" fill="#F5A623"/>
+  <circle cx="51" cy="44" r="4" fill="#2490EF"/>
+</svg>

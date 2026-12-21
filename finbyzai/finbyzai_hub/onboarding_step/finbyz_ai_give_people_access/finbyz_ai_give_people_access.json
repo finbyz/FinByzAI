@@ -1,0 +1,21 @@
+{
+ "action": "Go to Page",
+ "action_label": "Open Users",
+ "creation": "2026-12-21 12:00:00.000000",
+ "description": "Give each person who builds or uses AI the **FinByzAI User** role, and **Flow User** if they should chat with agents. Give **FinByzAI Manager** to the person who looks after models, keys and costs. System Managers already have full access.",
+ "docstatus": 0,
+ "doctype": "Onboarding Step",
+ "idx": 0,
+ "is_complete": 0,
+ "is_single": 0,
+ "is_skipped": 0,
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "name": "FinByz AI Give people access",
+ "owner": "Administrator",
+ "path": "/desk/user",
+ "show_form_tour": 0,
+ "show_full_form": 0,
+ "title": "Give people access",
+ "validate_action": 0
+}

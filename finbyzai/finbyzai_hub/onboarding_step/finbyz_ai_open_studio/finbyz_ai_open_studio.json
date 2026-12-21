@@ -1,0 +1,21 @@
+{
+ "action": "Go to Page",
+ "action_label": "Open Studio",
+ "creation": "2026-12-21 12:00:00.000000",
+ "description": "Studio is where you build and watch AI: agents, automations, knowledge, models, runs and costs, in one screen. Its Home page explains each area.",
+ "docstatus": 0,
+ "doctype": "Onboarding Step",
+ "idx": 0,
+ "is_complete": 0,
+ "is_single": 0,
+ "is_skipped": 0,
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "name": "FinByz AI Open Studio",
+ "owner": "Administrator",
+ "path": "/ai",
+ "show_form_tour": 0,
+ "show_full_form": 0,
+ "title": "Open Studio",
+ "validate_action": 0
+}

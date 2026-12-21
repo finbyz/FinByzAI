@@ -1,0 +1,407 @@
+{
+ "app": "finbyzai",
+ "charts": [],
+ "content": "[{\"id\": \"aiIntro001\", \"type\": \"paragraph\", \"data\": {\"text\": \"<p><b>FinByz AI</b> runs the AI agents in this ERP. <b>Studio</b> is where you build and watch them. <b>Flow chat</b> is where people talk to them. The cards below open the same records from the desk.</p><p><b>Start here:</b> 1. give people the <b>FinByzAI User</b> role, 2. check <b>Providers and Keys</b>, 3. open <b>Studio</b>, 4. try <b>Chat with an Agent</b>.</p>\", \"col\": 12}}, {\"id\": \"aiOnboard1\", \"type\": \"onboarding\", \"data\": {\"onboarding_name\": \"FinByz AI\", \"col\": 12}}, {\"id\": \"aiShort000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Open Studio\", \"col\": 3}}, {\"id\": \"aiShort001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Agent Chat\", \"col\": 3}}, {\"id\": \"aiShort002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"New Agent\", \"col\": 3}}, {\"id\": \"aiShort003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Usage and Costs\", \"col\": 3}}, {\"id\": \"aiNum00000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"AI Calls Today\", \"col\": 4}}, {\"id\": \"aiNum00001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Failed AI Calls Today\", \"col\": 4}}, {\"id\": \"aiNum00002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"AI Spend This Month\", \"col\": 4}}, {\"id\": \"aiHead0002\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Everything in FinByz AI</b></span>\", \"col\": 12}}, {\"id\": \"aiCard0000\", \"type\": \"card\", \"data\": {\"card_name\": \"Agents\", \"col\": 4}}, {\"id\": \"aiCard0001\", \"type\": \"card\", \"data\": {\"card_name\": \"AI Functions\", \"col\": 4}}, {\"id\": \"aiCard0002\", \"type\": \"card\", \"data\": {\"card_name\": \"Knowledge\", \"col\": 4}}, {\"id\": \"aiCard0003\", \"type\": \"card\", \"data\": {\"card_name\": \"Models and Providers\", \"col\": 4}}, {\"id\": \"aiCard0004\", \"type\": \"card\", \"data\": {\"card_name\": \"Usage and Costs\", \"col\": 4}}, {\"id\": \"aiCard0005\", \"type\": \"card\", \"data\": {\"card_name\": \"Channels and Automations\", \"col\": 4}}, {\"id\": \"aiCard0006\", \"type\": \"card\", \"data\": {\"card_name\": \"Settings\", \"col\": 4}}]",
+ "creation": "2026-12-21 12:00:00.000000",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "bot",
+ "idx": 0,
+ "indicator_color": "blue",
+ "is_hidden": 0,
+ "label": "FinByz AI",
+ "link_type": "DocType",
+ "links": [
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Agents",
+   "link_count": 4,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Agents",
+   "link_count": 0,
+   "link_to": "Flow Agent",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Agent Tools",
+   "link_count": 0,
+   "link_to": "Flow Tool",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Agent Skills",
+   "link_count": 0,
+   "link_to": "Flow Skill",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Agent Triggers",
+   "link_count": 0,
+   "link_to": "Flow Trigger",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "AI Functions",
+   "link_count": 3,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "AI Functions",
+   "link_count": 0,
+   "link_to": "AI Function",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Prompts",
+   "link_count": 0,
+   "link_to": "AI Prompt",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Engines",
+   "link_count": 0,
+   "link_to": "FinByzAI Engine",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Knowledge",
+   "link_count": 5,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Knowledge Bases",
+   "link_count": 0,
+   "link_to": "Flow Knowledge Base",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Knowledge Sources",
+   "link_count": 0,
+   "link_to": "Flow Knowledge Source",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Website Sitemaps",
+   "link_count": 0,
+   "link_to": "Knowledge Sitemap",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Bulk Imports",
+   "link_count": 0,
+   "link_to": "Knowledge Bulk Import",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Answer Tests",
+   "link_count": 0,
+   "link_to": "Knowledge Test",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Models and Providers",
+   "link_count": 3,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Providers and Keys",
+   "link_count": 0,
+   "link_to": "Flow Provider",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Models",
+   "link_count": 0,
+   "link_to": "Flow Model",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Model Prices",
+   "link_count": 0,
+   "link_to": "AI Model Price",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Usage and Costs",
+   "link_count": 5,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Every AI Call",
+   "link_count": 0,
+   "link_to": "AI Call",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Daily Usage",
+   "link_count": 0,
+   "link_to": "AI Usage Daily",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Budgets",
+   "link_count": 0,
+   "link_to": "AI Budget",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Agent Runs",
+   "link_count": 0,
+   "link_to": "Flow Run",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Chat Sessions",
+   "link_count": 0,
+   "link_to": "Flow Session",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Channels and Automations",
+   "link_count": 5,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Channels (WhatsApp, Email ...)",
+   "link_count": 0,
+   "link_to": "Channel Gateway",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Agent Automations",
+   "link_count": 0,
+   "link_to": "Agent Automation",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Workflows",
+   "link_count": 0,
+   "link_to": "Automation Workflow",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "MCP Servers",
+   "link_count": 0,
+   "link_to": "MCP Server",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "API Keys",
+   "link_count": 0,
+   "link_to": "AI API Key",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Settings",
+   "link_count": 1,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Hub Settings",
+   "link_count": 0,
+   "link_to": "FinByzAI Hub Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "module_onboarding": "FinByz AI",
+ "name": "FinByz AI",
+ "number_cards": [
+  {
+   "label": "AI Calls Today",
+   "number_card_name": "AI Calls Today"
+  },
+  {
+   "label": "Failed AI Calls Today",
+   "number_card_name": "Failed AI Calls Today"
+  },
+  {
+   "label": "AI Spend This Month",
+   "number_card_name": "AI Spend This Month"
+  }
+ ],
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "quick_lists": [],
+ "roles": [
+  {
+   "role": "FinByzAI User"
+  },
+  {
+   "role": "FinByzAI Manager"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "sequence_id": 1.0,
+ "shortcuts": [
+  {
+   "color": "Blue",
+   "label": "Open Studio",
+   "type": "URL",
+   "url": "/ai"
+  },
+  {
+   "color": "Orange",
+   "label": "Agent Chat",
+   "type": "URL",
+   "url": "/flow"
+  },
+  {
+   "color": "Green",
+   "label": "New Agent",
+   "type": "URL",
+   "url": "/ai/agents/new"
+  },
+  {
+   "color": "Grey",
+   "label": "Usage and Costs",
+   "type": "URL",
+   "url": "/ai/usage"
+  }
+ ],
+ "sidebar_items": [],
+ "standard": 1,
+ "title": "FinByz AI",
+ "type": "Workspace"
+}

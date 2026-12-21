@@ -1,0 +1,23 @@
+{
+ "aggregate_function_based_on": "cost",
+ "color": "#F5A623",
+ "creation": "2026-12-21 12:00:00.000000",
+ "currency": "USD",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "document_type": "AI Call",
+ "dynamic_filters_json": "[]",
+ "filters_json": "[[\"AI Call\",\"call_date\",\"Timespan\",\"this month\",false]]",
+ "function": "Sum",
+ "idx": 0,
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "AI Spend This Month",
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "AI Spend This Month",
+ "owner": "Administrator",
+ "show_percentage_stats": 0,
+ "type": "Document Type"
+}

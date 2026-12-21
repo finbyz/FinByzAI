@@ -40,6 +40,23 @@ def _month_start():
 # --- home ------------------------------------------------------------------------------
 
 
+def _setup_progress() -> dict:
+	"""How far the site is with the first steps on Studio Home. Counts only, nothing private."""
+	users = frappe.db.sql(
+		"""select count(distinct parent) from `tabHas Role`
+		where parenttype = 'User' and role in ('FinByzAI User', 'FinByzAI Manager')"""
+	)[0][0]
+	return {
+		"users": users,
+		"providers": frappe.db.count("Flow Provider", {"enabled": 1}),
+		"models": frappe.db.count("Flow Model", {"enabled": 1}),
+		"agents": frappe.db.count("Flow Agent", {"enabled": 1}),
+		"knowledge": frappe.db.count("Flow Knowledge Base"),
+		"budgets": frappe.db.count("AI Budget"),
+		"settings_saved": bool(frappe.db.sql("select 1 from `tabSingles` where doctype = 'FinByzAI Hub Settings' limit 1")),
+	}
+
+
 @frappe.whitelist(methods=["GET"])
 def studio_home() -> dict:
 	"""Numbers for the Home page. A number the user may not read is left out as None."""
@@ -72,6 +89,7 @@ def studio_home() -> dict:
 	from finbyzai.hub import engines
 
 	return {
+		"setup": _setup_progress(),
 		"spend_today": spend(today),
 		"spend_month": spend(month),
 		"runs": runs,

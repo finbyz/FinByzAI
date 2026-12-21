@@ -1,0 +1,47 @@
+{
+ "allow_roles": [
+  {
+   "role": "FinByzAI Manager"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "creation": "2026-12-21 12:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Module Onboarding",
+ "idx": 0,
+ "is_complete": 0,
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "FinByz AI",
+ "owner": "Administrator",
+ "steps": [
+  {
+   "is_optional": 0,
+   "step": "FinByz AI Give people access"
+  },
+  {
+   "is_optional": 0,
+   "step": "FinByz AI Check providers and keys"
+  },
+  {
+   "is_optional": 0,
+   "step": "FinByz AI Open Studio"
+  },
+  {
+   "is_optional": 0,
+   "step": "FinByz AI Chat with an agent"
+  },
+  {
+   "is_optional": 1,
+   "step": "FinByz AI Set a monthly budget"
+  },
+  {
+   "is_optional": 1,
+   "step": "FinByz AI Review Hub Settings"
+  }
+ ],
+ "title": "Get FinByz AI ready"
+}

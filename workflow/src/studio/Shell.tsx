@@ -92,7 +92,7 @@ export function Shell({ zone, current, children, embedded = isEmbedded() }: { zo
               ))}
             </div>
           ))}
-          <div className="mt-auto flex items-center justify-between px-2 pt-4"><ThemeToggle /><a className="nav-label text-xs text-white/70 hover:text-white" href="/app">Desk</a></div>
+          <div className="mt-auto flex items-center justify-between px-2 pt-4"><ThemeToggle /><a className="nav-label text-xs text-white/70 hover:text-white" href="/desk/finbyz-ai" title="Open the FinByz AI workspace in the desk">Desk</a></div>
         </nav>}
         <main className="studio-main">{children}</main>
         {searching && <SearchDialog onClose={() => setSearching(false)} />}

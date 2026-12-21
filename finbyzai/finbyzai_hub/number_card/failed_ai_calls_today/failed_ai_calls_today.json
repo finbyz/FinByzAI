@@ -1,0 +1,21 @@
+{
+ "color": "#E24C4C",
+ "creation": "2026-12-21 12:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "document_type": "AI Call",
+ "dynamic_filters_json": "[]",
+ "filters_json": "[[\"AI Call\",\"call_date\",\"Timespan\",\"today\",false],[\"AI Call\",\"status\",\"=\",\"Failed\",false]]",
+ "function": "Count",
+ "idx": 0,
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "Failed AI Calls Today",
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "FinByzAI Hub",
+ "name": "Failed AI Calls Today",
+ "owner": "Administrator",
+ "show_percentage_stats": 0,
+ "type": "Document Type"
+}

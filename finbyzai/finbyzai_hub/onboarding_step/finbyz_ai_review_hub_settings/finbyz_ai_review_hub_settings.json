@@ -1,0 +1,21 @@
+{
+ "action": "Update Settings",
+ "action_label": "Open Hub Settings",
+ "creation": "2026-12-21 12:00:00.000000",
+ "description": "Hub Settings holds the switch that stops all AI calls at once, and which documents record that AI wrote them. Look it over and save it once.",
+ "docstatus": 0,
+ "doctype": "Onboarding Step",
+ "idx": 0,
+ "is_complete": 0,
+ "is_single": 1,
+ "is_skipped": 0,
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "name": "FinByz AI Review Hub Settings",
+ "owner": "Administrator",
+ "reference_document": "FinByzAI Hub Settings",
+ "show_form_tour": 0,
+ "show_full_form": 0,
+ "title": "Review Hub Settings",
+ "validate_action": 1
+}

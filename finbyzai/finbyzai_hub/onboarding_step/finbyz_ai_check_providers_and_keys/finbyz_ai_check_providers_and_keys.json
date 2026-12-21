@@ -1,0 +1,21 @@
+{
+ "action": "Go to Page",
+ "action_label": "Open Providers",
+ "creation": "2026-12-21 12:00:00.000000",
+ "description": "A provider is the AI company you pay (Anthropic, OpenRouter and so on). Check each one is enabled and has its key. Keys live only here, never in an agent.",
+ "docstatus": 0,
+ "doctype": "Onboarding Step",
+ "idx": 0,
+ "is_complete": 0,
+ "is_single": 0,
+ "is_skipped": 0,
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "name": "FinByz AI Check providers and keys",
+ "owner": "Administrator",
+ "path": "/desk/flow-provider",
+ "show_form_tour": 0,
+ "show_full_form": 0,
+ "title": "Check providers and keys",
+ "validate_action": 0
+}

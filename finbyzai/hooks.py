@@ -68,6 +68,18 @@ app_include_js = ["agent_automation_buttons.bundle.js"]
 # ------------
 
 # before_install = "finbyzai.install.before_install"
+# A tile on the apps screen that opens the FinByz AI workspace (its rail is dock/finbyzai).
+add_to_apps_screen = [
+	{
+		"name": "finbyzai",
+		"logo": "/assets/finbyzai/images/finbyzai-logo.svg",
+		"title": "FinByz AI",
+		"route": "/desk/finbyz-ai",
+		"has_permission": "finbyzai.hub.access.can_open_app",
+		"sequence_id": 20,
+	}
+]
+
 after_install = "finbyzai.install.after_install"
 
 after_migrate = ["finbyzai.install.after_migrate", "finbyzai.hub.setup.after_migrate"]
