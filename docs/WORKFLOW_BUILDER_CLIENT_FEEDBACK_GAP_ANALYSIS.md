@@ -4,7 +4,7 @@
 |---|---|
 | Document type | Living gap analysis |
 | Review status | Implementation complete for the supplied requirements and client feedback batch 1; provider UAT remains an operational release gate |
-| Project | `megasol` |
+| Project | client project |
 | Owning app | `finbyzai` |
 | Assessment date | 2026-08-21 |
 | Code baseline | Local `apps/finbyzai` worktree on branch `version-16`, including the complete workflow-builder implementation and test pass recorded below |

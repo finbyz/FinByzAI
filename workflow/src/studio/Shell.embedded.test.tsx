@@ -7,7 +7,7 @@ function renderShell(embedded?: boolean) {
   return render(<MemoryRouter><Shell zone="workflows" current="/workflows" embedded={embedded}><p>Builder</p></Shell></MemoryRouter>)
 }
 
-describe('Shell inside Megasol Marketing', () => {
+describe('Shell inside a marketing workspace', () => {
   beforeAll(() => {
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia
   })

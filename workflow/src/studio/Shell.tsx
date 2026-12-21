@@ -55,7 +55,7 @@ export function isEmbedded(): boolean {
 type Hit = { type: string; name: string; title: string; route: string }
 
 export function Shell({ zone, current, children, embedded = isEmbedded() }: { zone: 'studio' | 'workflows'; current: string; children: ReactNode; embedded?: boolean }) {
-  // Inside Megasol Marketing the builder is framed by the Desk page, so Studio's own menu would only lead marketing users into technical areas.
+  // Inside a marketing workspace the builder is framed by the Desk page, so Studio's own menu would only lead marketing users into technical areas.
   const [collapsed, setCollapsed] = useState(zone === 'workflows')
   const [searching, setSearching] = useState(false)
   useEffect(() => {

@@ -1,6 +1,6 @@
 # Finbyz AI — Overview
 
-**Scope**: Subproject of `megasol`  
+**Scope**: Subproject of a client project  
 **Repo path**: `apps/finbyzai`
 
 ## Purpose

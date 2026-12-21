@@ -71,11 +71,11 @@ describe('Inspector authoring contracts', () => {
 
   it('parses multiple literal, record-field, and prior-output assignments', () => {
     expect(parseAssignments([
-      { field: 'company_name', value: { kind: 'literal', value: 'Megasol' } },
+      { field: 'company_name', value: { kind: 'literal', value: 'Acme' } },
       { field: 'lead_name', value: { kind: 'record_field', field: 'first_name' } },
       { field: 'source', value: { kind: 'node_output', node_id: 'create', path: 'name' } },
     ])).toEqual([
-      { field: 'company_name', value: { kind: 'literal', value: 'Megasol' } },
+      { field: 'company_name', value: { kind: 'literal', value: 'Acme' } },
       { field: 'lead_name', value: { kind: 'record_field', field: 'first_name' } },
       { field: 'source', value: { kind: 'node_output', node_id: 'create', path: 'name' } },
     ])

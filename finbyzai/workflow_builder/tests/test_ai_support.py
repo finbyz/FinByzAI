@@ -435,7 +435,7 @@ class TestWorkflowAISupport(IntegrationTestCase):
 		self.assertEqual(snapshot["output_format"], "text")
 
 		from finbyzai.workflow_builder.ai_support import _provider_prompt
-		context = {"record": {"fields": {"company": "Megasol", "subject": "Billing issue"}}, "conversation": []}
+		context = {"record": {"fields": {"company": "Acme", "subject": "Billing issue"}}, "conversation": []}
 		system, human = _provider_prompt(snapshot, {"output_format": "text"}, context, [], {})
-		self.assertIn("Megasol", system)
+		self.assertIn("Acme", system)
 		self.assertIn("Billing issue", human)

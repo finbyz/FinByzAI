@@ -8,7 +8,7 @@ describe('AsyncCombobox', () => {
   it('searches, supports keyboard selection, and commits the underlying value', async () => {
     const user = userEvent.setup()
     const loadOptions = vi.fn().mockResolvedValue([
-      { value: 'LEAD-0001', label: 'Megasol Lead', description: 'LEAD-0001' },
+      { value: 'LEAD-0001', label: 'Acme Lead', description: 'LEAD-0001' },
       { value: 'LEAD-0002', label: 'Second Lead', description: 'LEAD-0002' },
     ])
     const onChange = vi.fn()
@@ -21,11 +21,11 @@ describe('AsyncCombobox', () => {
     const input = screen.getByRole('combobox', { name: 'Lead record' })
     await user.click(input)
     await user.type(input, 'mega')
-    expect(await screen.findByRole('option', { name: /Megasol Lead/ })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: /Acme Lead/ })).toBeInTheDocument()
     await user.keyboard('{ArrowDown}{Enter}')
 
-    expect(onChange).toHaveBeenLastCalledWith('LEAD-0001', expect.objectContaining({ label: 'Megasol Lead' }))
-    expect(input).toHaveValue('Megasol Lead')
+    expect(onChange).toHaveBeenLastCalledWith('LEAD-0001', expect.objectContaining({ label: 'Acme Lead' }))
+    expect(input).toHaveValue('Acme Lead')
   })
 
   it('renders results in a body portal so parent overflow cannot clip them', async () => {

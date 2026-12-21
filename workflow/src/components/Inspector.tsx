@@ -279,7 +279,7 @@ export function SendEmailEditor({
 	}
 
 	return <>
-		<InspectorSection title="Email content" description="Pick an email from Megasol Marketing > Emails, or write a quick one-off message.">
+		<InspectorSection title="Email content" description="Pick a saved email, or write a quick one-off message.">
 			<div className="grid grid-cols-2 gap-2">
 				<button type="button" className={`rounded-xl border p-3 text-left ${contentMode === 'template' ? 'border-brand-300 bg-brand-50 text-brand-800 dark:bg-brand-500/10 dark:text-brand-200' : 'border-[var(--border-color)]'}`} onClick={() => update({ ...config, content_mode: 'template' }, 'content_mode')}><strong className="block text-[10.5px]">Saved email</strong><span className="mt-1 block text-[9px] opacity-75">From Emails, reusable</span></button>
 				<button type="button" className={`rounded-xl border p-3 text-left ${contentMode === 'inline' ? 'border-brand-300 bg-brand-50 text-brand-800 dark:bg-brand-500/10 dark:text-brand-200' : 'border-[var(--border-color)]'}`} onClick={() => update({ ...config, content_mode: 'inline', subscription_topic: 'Transactional', subject: config.subject || { kind: 'literal', value: '' }, message: config.message || { kind: 'literal', value: '' } }, 'content_mode')}><strong className="block text-[10.5px]">Quick email</strong><span className="mt-1 block text-[9px] opacity-75">Simple one-off content</span></button>

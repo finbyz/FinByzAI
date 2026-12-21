@@ -1,9 +1,10 @@
 [project]
 name = "finbyzai"
 authors = [
-    { name = "Finbyz Tech Pvt Ltd", email = "info@finbyz.tech" }
+    { name = "FinByz Tech Pvt Ltd", email = "info@finbyz.tech" }
 ]
-description = "AI-Powered Agents, Tools, and Knowledge Base Platform"
+description = "AI hub for Frappe and ERPNext on top of Frappe Flow: AI Studio, workflow automation, knowledge, channels, MCP tools and a usage ledger"
+license = { file = "LICENSE" }
 requires-python = ">=3.14,<3.15"
 readme = "README.md"
 dynamic = ["version"]
@@ -53,4 +54,6 @@ build-backend = "flit_core.buildapi"
 # package_name = "~=1.1.0"
 
 [tool.bench.frappe-dependencies]
-frappe = ">=16.60.0,<17.0.0"  # the hub needs Frappe Flow
+# Frappe Cloud needs a plain major range here. The hub uses Frappe Flow, which ships with
+# recent Frappe 16 releases (we run 16.60 and newer); see README "Requirements".
+frappe = ">=16.0.0,<17.0.0"

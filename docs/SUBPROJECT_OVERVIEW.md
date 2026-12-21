@@ -6,7 +6,7 @@ Generated from the local bench on 2026-07-17.
 
 | Field | Value |
 | --- | --- |
-| Project | `megasol` |
+| Project | client project |
 | App key | `finbyzai` |
 | Display name | Finbyz AI |
 | Registry description | AI-powered features app |
@@ -80,4 +80,4 @@ AI-Powered Agents, Tools, and Knowledge Base Platform
 
 - Keep this file aligned with `project-memory.yaml` whenever the app key, description, or repo path changes.
 - Add focused feature docs under `apps/finbyzai/docs` when implementing workflows that span multiple modules or DocTypes.
-- Re-run documentation indexing with `index_docs({"project": "megasol", "app": "finbyzai", "force": true})` after significant documentation changes.
+- Re-run documentation indexing with `index_docs({"project": "<project>", "app": "finbyzai", "force": true})` after significant documentation changes.

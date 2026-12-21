@@ -1,141 +1,107 @@
 # FinByz AI
 
-FinByz AI is a comprehensive, enterprise-grade AI integration platform built natively for the Frappe and ERPNext ecosystem. It provides the foundational infrastructure to orchestrate Large Language Models (LLMs), develop autonomous agents, manage dynamic tool invocation, and maintain scalable vector-based knowledge bases (RAG).
+FinByz AI is the AI hub for Frappe and ERPNext. It sits on top of Frappe's own Flow (agents, models, knowledge and
+chat) and adds what a business needs to run AI every day: a Studio to build and watch agents, a workflow builder,
+AI that fires on document events, a cost ledger with budgets, knowledge testing, chat channels, outside MCP tools
+and a public API with a chat widget. Smaller FinByz apps, called engines, install on top of it.
 
-By bridging advanced AI capabilities with robust ERP data structures, FinByz AI enables developers and organizations to build intelligent, context-aware workflows directly within their existing Frappe applications.
+Made by [FinByz Tech Pvt Ltd](https://finbyz.tech), an ERPNext partner in Ahmedabad, India.
+Product page and documentation: https://finbyz.tech/solutions/finbyzai
 
-## Table of Contents
+## Who it is for
 
-- [Introduction](#introduction)
-- [Core Capabilities](#core-capabilities)
-- [Architecture Overview](#architecture-overview)
-- [Supported Providers](#supported-providers)
-- [Installation](#installation)
-- [Configuration Guide](#configuration-guide)
-  - [1. LLM Provider Setup](#1-llm-provider-setup)
-  - [2. Vector Store Setup](#2-vector-store-setup)
-  - [3. Creating an AI Agent](#3-creating-an-ai-agent)
-- [Knowledge Base & RAG](#knowledge-base--rag)
-- [Tracing and Observability](#tracing-and-observability)
-- [Contributing](#contributing)
-- [License](#license)
+- Companies on Frappe or ERPNext 16 that want AI inside their ERP, with permissions, costs and approvals under control.
+- Developers who want to build AI features as small Frappe apps without writing their own model, logging and
+  budget code.
 
-## Introduction
+## What it adds
 
-Modern enterprise applications require intelligent automation. FinByz AI solves the challenge of integrating complex AI frameworks (like LangChain and LangGraph) into Frappe. It abstracts the complexity of prompt engineering, conversational memory, and semantic search, offering a clean, declarative interface via standard Frappe Doctypes.
+**Studio (`/ai`).** One React screen for everything below. Areas: Agents, Automations, Workflows, Knowledge, Tools,
+Skills, Prompts, Models, MCP servers, Channels, API keys, Runs, Usage, Approvals, Engines and Settings. A "First
+steps" panel ticks itself off from real data (access, provider, first agent, knowledge, budget, settings).
 
-Whether you are building a specialized customer support chatbot, an intelligent document analyzer, or a multi-agent workflow, FinByz AI provides the required tools, caching mechanisms, and state management out-of-the-box.
+**FinByz AI workspace (`/desk/finbyz-ai`).** A tile on the apps screen opens it. Shortcuts to Studio, Agent Chat,
+new agents and usage, plus cards for each area.
 
-## Core Capabilities
+**Agents on Flow.** Agents, models, providers and knowledge bases are Frappe Flow records, so chat and permissions
+are Flow's. FinByz AI adds AI Functions (one structured model call with a versioned, published prompt and a checked
+output) and Agent Automations: an agent that runs when a document is created or changed, can wait for a human
+approval, writes one timeline comment with the result, cost and a link to the run, and can chain to the next
+automation.
 
-- **Universal Model Support**: Powered by LiteLLM, FinByz AI supports **100+ LLMs** natively. Switch seamlessly between any model from any provider without altering your agent logic.
-- **Image Generation & Embeddings**: Full support for text generation, image generation, and embedding models across all LiteLLM-supported providers.
-- **Autonomous Agents**: Support for ReAct (Reason+Act) agents, Conversational agents, and LangChain Chains.
-- **Dynamic Tool Binding**: Bind custom python functions or external APIs as tools that agents can invoke autonomously.
-- **Advanced Memory Management**: Built-in support for ConversationBufferMemory, VectorStoreRetrieverMemory, and Window-based memory.
-- **Retrieval-Augmented Generation (RAG)**: Create Knowledge Bases from Web URLs, sitemaps, PDFs, and raw text notes. Includes automatic chunking (RecursiveCharacterTextSplitter) and background synchronization.
-- **Native Vector Store Adapters**: Direct integration with Pinecone, Qdrant, Supabase, and Chroma.
-- **Caching**: Built-in response caching mechanisms specifically optimized for Gemini and other high-latency models.
+**Workflow builder.** A durable automation engine with a canvas designer. Triggers (manual, filter criteria,
+business events, schedules, inbound webhooks), logic (if/else, random split, dedupe, sub-workflow, go to), delays
+(fixed, drip, until a date or event, business hours), record actions (create, update, copy, assign round robin,
+ToDo, comment, note), email with templates and tracking, SMS, signed webhooks, and AI steps ("Understand with AI",
+AI support agent, human approval). Runs survive restarts: timers, an outbox, a dead-letter queue, an idempotency
+ledger, consent and suppression rules, versions, drafts and templates. Workflows can also be drafted from chat.
 
-## Architecture Overview
+**Usage ledger and budgets.** Every model call in the hub becomes an AI Call row with tokens, cost and a link to
+the document it served, rolled up per day. Budgets can warn or stop, and a kill switch stops all calls.
 
-FinByz AI introduces several specialized Doctypes that work in tandem:
+**Knowledge.** Bulk import of files (zip or a File Manager folder) and sitemaps into Flow knowledge bases, a strict
+"answer only from sources" mode, and Knowledge Tests: question sets that are answered and judged automatically,
+with a pass rate per run.
 
-- `LLM Provider` & `LLM`: Manages API keys, endpoint configurations, and specific model parameters (temperature, max tokens, etc.).
-- `AI Agent`: The central orchestrator. Defines the system prompt, selects the LLM, configures memory, and binds tools.
-- `AI Tool`: Represents an actionable skill (e.g., "Fetch Customer Balance") that an agent can execute.
-- `Knowledge Base`: A container for RAG data sources. Manages the lifecycle of document extraction, text splitting, embedding generation, and vector store upsertion.
-- `AI Conversation`: Persists the state and history of interactions, allowing agents to maintain long-term context across sessions.
+**Channels.** One inbound pipeline for chat channels: duplicate check, contact identity, consent, hand-off to a
+person, business hours, then routing to an agent or a workflow. Staff replies from the record's timeline go back to
+the customer. The web chat widget is built in; engines add more channels (for example WhatsApp).
 
-## Supported Providers
+**MCP servers and skills.** Connect outside MCP servers (Streamable HTTP, with OAuth where the server needs it) and
+give their tools to agents and workflows. Tool lists are cached and refreshed hourly. Outbound URLs that resolve to
+internal addresses are refused. Skills can be imported from a git repository or a zip of SKILL.md folders.
 
-FinByz AI leverages **LiteLLM** under the hood, meaning it supports **100+ LLMs from any provider** right out of the box.
+**Public API and chat widget.** AI API Keys narrow their owner's rights to chosen agents and functions. Only a hash
+of the secret is stored. A public key lets the website chat widget talk to one agent from allowed origins only.
 
-![Supported LLM list via LiteLLM](finbyzai/images/image.png)
+**Engines.** An engine is a Frappe app that declares itself with the `finbyzai_engines` hook and adds agents,
+tools, workflow steps, channel adapters or Studio pages. A manager can switch an engine off in Studio. See
+`docs/hub/engine-guide.md`.
 
-**Supported Models Include (but are not limited to):**
-- OpenAI (GPT-4o, GPT-4, GPT-3.5, DALL-E)
-- Anthropic (Claude 3.5 Sonnet, Claude 3 Opus)
-- Google (Gemini 1.5 Pro, Gemini Flash)
-- Meta (Llama 3, Llama 2)
-- Mistral, Cohere, TogetherAI, Groq, Ollama, and many more.
+## Requirements
 
-If LiteLLM supports it, FinByz AI supports it natively.
+- Frappe 16 with Frappe Flow. We run the hub on Frappe 16.60 and newer.
+- Python 3.14.
+- ERPNext is optional. Only the business-hours delay reads ERPNext's Holiday List, and only when one is chosen.
+- An API key for at least one model provider, set in Flow (Flow Provider). Keys never live in this app's code.
 
-**Vector Databases:**
-- Pinecone
-- Qdrant
-- Supabase (pgvector)
-- Chroma (Local)
-
-## Installation
-
-FinByz AI is built as a standard Frappe app. You must have Frappe Bench installed and initialized.
+## Install
 
 ```bash
-# Fetch the application from the repository
-bench get-app https://github.com/finbyz/finbyzai.git
-
-# Install the application on your target site
-bench --site [your-site-name] install-app finbyzai
+bench get-app https://github.com/finbyz/FinByzAI --branch version-16
+bench --site your-site install-app finbyzai
+bench build --app finbyzai
 ```
 
-## Configuration Guide
+`bench build` also runs this app's `yarn build`, which builds Studio from `workflow/` into
+`finbyzai/public/workflow` and `finbyzai/www/ai.html`. Those files are not in git, so run it after every pull.
 
-### 1. LLM Provider Setup
+## First steps
 
-![LLM Provider Setup Form](finbyzai/images/image-1.png)
+1. Give people the roles **FinByzAI User** (use) or **FinByzAI Manager** (set up), plus **Flow User** for chat.
+2. Open FinByz AI from the apps screen, then **Open Studio**.
+3. In Studio, add a model provider and a model, then create your first agent.
+4. Add a knowledge base and run a Knowledge Test to see how well it answers.
+5. Set a monthly budget under Usage, then try the agent in Agent Chat.
+6. For document-driven AI, create an Agent Automation, or build a workflow under Workflows.
 
-1. Navigate to **LLM Provider** in your Frappe Desk.
-2. Create a new provider (e.g., "OpenAI").
-3. Securely enter your API key. (Keys are stored using Frappe's encrypted password fields).
-4. Navigate to **LLM** and define specific models (e.g., "gpt-4-turbo") linking them to the provider. Toggle "Is Embedding Model" if the model is intended for vectorization.
+## Older AI layer
 
-### 2. Vector Store Setup
+The first version of this app had its own LangChain agents (AI Agent, LLM, LLM Provider, AI Tool, Knowledge Base
+doctypes). They are still installed so existing sites keep working, but they are no longer in the FinByz AI menus.
+New work should use Flow agents and AI Functions.
 
-If you intend to use Retrieval-Augmented Generation (RAG):
+## Engines from FinByz
 
-1. Navigate to your specific Vector Store Settings (e.g., **Pinecone Settings** or **Qdrant Settings**).
-2. Enter your environment, API key, and index name.
-3. Ensure you have configured an Embedding Model in the LLM Doctype.
+FinByz Reach (outreach), AI CRM, Chatforge (website chatbot) and WhatsApp ERPNext install on top of FinByz AI.
+Each has its own repository under [github.com/finbyz](https://github.com/finbyz).
 
-### 3. Creating an AI Agent
+## Support
 
-![AI Agent List View](finbyzai/images/image-2.png)
-
-1. Navigate to **AI Agent** and create a new record.
-2. Select the `Agent Type` (e.g., ReAct Agent or Conversational Agent).
-3. Select your pre-configured `LLM`.
-4. Define the **System Message** to instruct the agent on its persona and constraints.
-5. (Optional) Attach **AI Tools** to grant the agent execution capabilities.
-6. Enable **Memory** if the agent needs to track multi-turn conversations.
-
-## Knowledge Base & RAG
-
-![Knowledge Base Form View](finbyzai/images/image-3.png)
-
-The Knowledge Base module automatically syncs your data into your configured Vector Store. 
-
-1. Create a **Knowledge Base** record.
-2. Add data sources in the child tables:
-   - **AI Links**: Web URLs or Sitemaps.
-   - **Knowledge Documents**: PDF, DOCX, or TXT files.
-   - **AI Notes**: Direct markdown or text inputs.
-3. Upon saving, a background job extracts the text, applies recursive character splitting (default 1000 chunk size with 200 overlap), generates embeddings, and upserts them to the Vector Store.
-4. If a web route changes within Frappe (e.g., a Blog Post URL is updated), FinByz AI automatically detects the change, deletes the old vectors, and re-indexes the new content.
-
-## Tracing and Observability
-
-For production debugging and performance monitoring, FinByz AI supports LangSmith integration. 
-
-To enable tracing for your LangChain and LangGraph executions:
-1. Obtain an API key from LangSmith.
-2. The environment variables are evaluated in `finbyzai.ai.agent.agent_service`. Ensure the backend environment running Frappe has access to the appropriate LangSmith variables.
-
-## Contributing
-
-We welcome contributions from the community. Please ensure that any pull requests follow standard Frappe development guidelines and include appropriate test coverage for new LLM providers or Vector Store integrations.
+- Documentation: https://finbyz.tech/solutions/finbyzai
+- Contact: https://finbyz.tech/contact
+- Privacy: https://finbyz.tech/privacy-policy
 
 ## License
 
-This project is licensed under the GPL-3.0 License. See the `LICENSE` file for details.
+GNU General Public License v3.0. See `LICENSE`.
