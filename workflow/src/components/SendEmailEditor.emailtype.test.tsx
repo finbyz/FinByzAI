@@ -74,9 +74,9 @@ describe('sender on a workflow email step', () => {
 	})
 
 	it('says the sender comes from the selected email', async () => {
-		mocks.call.mockResolvedValue({ name: 'Lead welcome', subject: 'Hi', mode: 'Visual', email_type: 'Newsletter', sender: { account: 'Campaign', email: 'info@example.com', name: 'Megasol Energie AG', reply_to: 'sales@example.com' }, desk_route: '/app/email-template/Lead%20welcome' })
+		mocks.call.mockResolvedValue({ name: 'Lead welcome', subject: 'Hi', mode: 'Visual', email_type: 'Newsletter', sender: { account: 'Campaign', email: 'info@example.com', name: 'Acme Industries AG', reply_to: 'sales@example.com' }, desk_route: '/app/email-template/Lead%20welcome' })
 		editor({ content_mode: 'template', email_template: 'Lead welcome' })
-		await waitFor(() => expect(screen.getByTestId('sender-from-template')).toHaveTextContent('Megasol Energie AG <info@example.com>, replies to sales@example.com'))
+		await waitFor(() => expect(screen.getByTestId('sender-from-template')).toHaveTextContent('Acme Industries AG <info@example.com>, replies to sales@example.com'))
 	})
 
 	it('shows no sender note when the email sets none', async () => {

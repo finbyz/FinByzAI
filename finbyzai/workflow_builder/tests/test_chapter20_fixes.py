@@ -111,9 +111,9 @@ class TestConditionOperators(IntegrationTestCase):
 		return evaluate_expression(expression, frappe._dict(record))
 
 	def test_text_operators(self):
-		self.assertTrue(self.check("starts_with", "meg", {"f": "Megasol AG"}))
-		self.assertFalse(self.check("not_starts_with", "meg", {"f": "Megasol AG"}))
-		self.assertTrue(self.check("ends_with", " ag", {"f": "Megasol AG"}))
+		self.assertTrue(self.check("starts_with", "acm", {"f": "Acme AG"}))
+		self.assertFalse(self.check("not_starts_with", "acm", {"f": "Acme AG"}))
+		self.assertTrue(self.check("ends_with", " ag", {"f": "Acme AG"}))
 
 	def test_between_and_relative_dates(self):
 		from frappe.utils import add_days, nowdate

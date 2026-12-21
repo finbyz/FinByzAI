@@ -36,7 +36,7 @@ interface LinkedFieldsState {
 const TEMPLATES = [
 	{
 		label: 'Draft Follow-up Email',
-		system: 'You are an executive assistant for Megasol. Write a concise, professional follow-up email without fluff.',
+		system: 'You are an executive assistant for our company. Write a concise, professional follow-up email without fluff.',
 		user: 'Draft a polite follow-up email to {{ doc.customer_name || doc.name }}.\nContext: {{ doc.subject || doc.description }}\nKey points: Thank them for their time, provide clear next steps, and ask for their availability this week.',
 	},
 	{

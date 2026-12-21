@@ -190,7 +190,7 @@ class TestAutomationAuthoring(IntegrationTestCase):
 		self.assertTrue(any("Items" in issue["message"] for issue in unsupported))
 
 	def test_update_record_blocks_clearing_a_mandatory_frappe_field(self):
-		# Customer name is required and writable. Lead status is required too, but Megasol makes it read-only.
+		# Customer name is required and writable. Lead status is required too, but Acme makes it read-only.
 		for assignment in (
 			{"field": "customer_name", "operation": "clear"},
 			{"field": "customer_name", "operation": "set", "value": {"kind": "literal", "value": ""}},

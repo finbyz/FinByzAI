@@ -714,7 +714,7 @@ class TestAutomationSchema(IntegrationTestCase):
 
 	def test_typed_condition_truth_table(self):
 		record = frappe._dict(
-			text="Megasol Lead",
+			text="Acme Lead",
 			number=12.5,
 			checked=True,
 			day=date(2026, 8, 5),
@@ -724,7 +724,7 @@ class TestAutomationSchema(IntegrationTestCase):
 			empty=None,
 		)
 		cases = [
-			(predicate("text", "contains", "megasol"), True),
+			(predicate("text", "contains", "acme"), True),
 			(predicate("number", "gte", 12), True),
 			(predicate("checked", "eq", 1), True),
 			(predicate("day", "eq", "2026-08-05"), True),
@@ -809,9 +809,9 @@ class TestAutomationSchema(IntegrationTestCase):
 		self.assertTrue(evaluate_expression(expression, frappe._dict(status="Open", score=5, territory="Allowed")))
 		self.assertFalse(evaluate_expression(expression, frappe._dict(status="Open", score=5, territory="Blocked")))
 		self.assertEqual(condition_fields(expression), {"status", "score", "territory"})
-		record = frappe._dict(company_name="Megasol")
+		record = frappe._dict(company_name="Acme")
 		outputs = {"create": {"name": "TASK-1"}}
-		self.assertEqual(resolve_value({"kind": "record_field", "field": "company_name"}, record=record, outputs=outputs), "Megasol")
+		self.assertEqual(resolve_value({"kind": "record_field", "field": "company_name"}, record=record, outputs=outputs), "Acme")
 		self.assertEqual(resolve_value({"kind": "node_output", "node_id": "create", "path": "name"}, record=record, outputs=outputs), "TASK-1")
 
 	def test_condition_can_compare_an_earlier_action_output(self):
@@ -976,7 +976,7 @@ class TestAutomationSchema(IntegrationTestCase):
 
 		graph["nodes"][2]["config"]["assignments"] = [
 			{"field": "company_name", "value": {"kind": "record_field", "field": "lead_name"}},
-			{"field": "first_name", "value": {"kind": "literal", "value": "Megasol"}},
+			{"field": "first_name", "value": {"kind": "literal", "value": "Acme"}},
 		]
 		codes = {issue["code"] for issue in validate_graph(graph)["issues"]}
 		self.assertNotIn("DUPLICATE_ASSIGNMENT", codes)

@@ -3,8 +3,11 @@ os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 app_name = "finbyzai"
 app_title = "FinByz AI"
-app_publisher = "Finbyz Tech Pvt Ltd"
-app_description = "AI-Powered Agents, Tools, and Knowledge Base Platform"
+app_publisher = "FinByz Tech Pvt Ltd"
+app_description = "AI hub for Frappe and ERPNext on top of Frappe Flow: AI Studio, workflow automation, knowledge, channels, MCP tools and a usage ledger"
+
+# ERPNext is optional (only the business-hours delay reads its Holiday List when one is chosen).
+required_apps = ["frappe"]
 app_email = "info@finbyz.tech"
 app_license = "gpl-3.0"
 

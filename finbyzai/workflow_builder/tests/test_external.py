@@ -191,7 +191,7 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		):
 			name = _create_outbound_communication(
 				run,
-				sender="Megasol <hello@example.com>",
+				sender="Acme <hello@example.com>",
 				recipient="person@example.com",
 				subject="Hello Ada",
 				message="<p>Welcome Ada</p>",
@@ -204,7 +204,7 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 			name="LEAD-1",
 			content="<p>Welcome Ada</p>",
 			subject="Hello Ada",
-			sender="Megasol <hello@example.com>",
+			sender="Acme <hello@example.com>",
 			recipients=["person@example.com"],
 			communication_medium="Email",
 			send_email=False,
@@ -221,7 +221,7 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 			communication=None,
 			reference_doctype="Lead",
 			reference_name="LEAD-1",
-			sender="Megasol <hello@example.com>",
+			sender="Acme <hello@example.com>",
 			message=(
 				"MIME-Version: 1.0\nSubject: Welcome Ada\nContent-Type: text/html; charset=utf-8\n\n"
 				"<p>Exact sent body</p>"
@@ -354,7 +354,7 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 			"content_mode": "template",
 			"email_template": "Lead welcome",
 			"recipient": {"kind": "literal", "value": "person@example.com"},
-			"sender_name": "Megasol",
+			"sender_name": "Acme",
 			"sender_email": "hello@example.com",
 			"reply_to": "reply@example.com",
 		}
@@ -395,7 +395,7 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		require_consent.assert_not_called()
 		create_communication.assert_called_once_with(
 			run,
-			sender="Megasol <hello@example.com>",
+			sender="Acme <hello@example.com>",
 			recipient="person@example.com",
 			subject="Hello Ada",
 			message=content["message"],
@@ -411,7 +411,7 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 		)
 		sendmail.assert_called_once_with(
 			recipients=["person@example.com"],
-			sender="Megasol <hello@example.com>",
+			sender="Acme <hello@example.com>",
 			reply_to="reply@example.com",
 			subject="Hello Ada",
 			content=tracked_raw_message,
@@ -430,7 +430,7 @@ class TestAutomationExternalSafety(IntegrationTestCase):
 				"email_queue": "EMAIL-QUEUE-1",
 				"communication": "COMMUNICATION-1",
 				"recipient": "person@example.com",
-				"sender": "Megasol <hello@example.com>",
+				"sender": "Acme <hello@example.com>",
 				"reply_to": "reply@example.com",
 				"email_template": "Lead welcome",
 				"content_hash": "content-123",
@@ -904,10 +904,10 @@ class TestWorkflowEmailSender(IntegrationTestCase):
 		return sendmail.call_args.kwargs["sender"], sendmail.call_args.kwargs["reply_to"]
 
 	def test_the_senders_of_the_email_win_over_the_step_and_the_workflow(self):
-		own = {"email": "info@example.com", "name": "Megasol Energie AG", "reply_to": "sales@example.com"}
+		own = {"email": "info@example.com", "name": "Acme Industries AG", "reply_to": "sales@example.com"}
 		step = {"sender_email": "step@example.com", "sender_name": "Step", "reply_to": "step-reply@example.com"}
 		defaults = {"default_sender_email": "default@example.com", "default_sender_name": "Default"}
-		self.assertEqual(self._sent_from(own, step, defaults), ("Megasol Energie AG <info@example.com>", "sales@example.com"))
+		self.assertEqual(self._sent_from(own, step, defaults), ("Acme Industries AG <info@example.com>", "sales@example.com"))
 
 	def test_the_step_and_then_the_workflow_fill_what_the_email_leaves_empty(self):
 		empty = {"email": "", "name": "", "reply_to": ""}
@@ -916,20 +916,20 @@ class TestWorkflowEmailSender(IntegrationTestCase):
 		defaults = {"default_sender_email": "default@example.com", "default_sender_name": "Default"}
 		self.assertEqual(self._sent_from(empty, None, defaults), ("Default <default@example.com>", None))
 		# An email with only a name keeps its name on the step's address.
-		self.assertEqual(self._sent_from({"email": "", "name": "Megasol", "reply_to": ""}, step), ("Megasol <step@example.com>", "step-reply@example.com"))
+		self.assertEqual(self._sent_from({"email": "", "name": "Acme", "reply_to": ""}, step), ("Acme <step@example.com>", "step-reply@example.com"))
 
 	def test_name_and_address_are_both_used(self):
-		self.assertEqual(_sender_address("Megasol Energie AG", "info@example.com"), "Megasol Energie AG <info@example.com>")
+		self.assertEqual(_sender_address("Acme Industries AG", "info@example.com"), "Acme Industries AG <info@example.com>")
 
 	def test_name_without_address_is_shown_on_the_default_outgoing_account(self):
 		account = SimpleNamespace(email_id="crm@mail.example.com")
 		with patch("frappe.email.doctype.email_account.email_account.EmailAccount.find_outgoing", return_value=account):
-			self.assertEqual(_sender_address("Megasol Energie AG", ""), "Megasol Energie AG <crm@mail.example.com>")
+			self.assertEqual(_sender_address("Acme Industries AG", ""), "Acme Industries AG <crm@mail.example.com>")
 
 	def test_no_name_keeps_the_plain_address_and_nothing_is_invented(self):
 		self.assertEqual(_sender_address("", "info@example.com"), "info@example.com")
 		with patch("frappe.email.doctype.email_account.email_account.EmailAccount.find_outgoing", return_value=None):
-			self.assertEqual(_sender_address("Megasol Energie AG", ""), "")
+			self.assertEqual(_sender_address("Acme Industries AG", ""), "")
 
 
 class TestSmsDeliverySafety(IntegrationTestCase):
