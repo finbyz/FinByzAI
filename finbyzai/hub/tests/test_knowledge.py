@@ -4,8 +4,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from finbyzai.hub import flow_bridge, knowledge, knowledge_tests, ledger, sitemap
-from finbyzai.hub.tests.test_functions import make_function, model_replies
+from finbyzai.hub import flow_bridge, flow_tasks, knowledge, knowledge_tests, ledger, sitemap
 
 KB = "hubtest-kb"
 SITEMAP_URL = "https://site.test/sitemap.xml"
@@ -206,20 +205,23 @@ class TestKnowledge(IntegrationTestCase):
 		self.assertEqual(knowledge.format_passages([page]), "Source: https://finbyz.tech/contact\nCall us.")
 
 	def test_knowledge_test_run_scores(self):
-		make_function("grounded_answer", "Text")
-		make_function("knowledge_judge", "JSON")
 		for question, refuse in (("When founded?", 0), ("Price of X?", 1)):
 			frappe.get_doc(
 				{"doctype": "Knowledge Test", "knowledge_base": KB, "question": question, "must_refuse": refuse}
 			).insert()
 		run = frappe.get_doc({"doctype": "Knowledge Test Run", "knowledge_base": KB, "status": "Running"}).insert()
+		replies = (
+			"Founded in 2016.",
+			'{"passed": true, "reason": "fact present"}',
+			"Founded in 2016.",
+			'{"passed": false, "reason": "did not refuse"}',
+		)
 		with (
 			patch.object(flow_bridge, "knowledge_search", return_value=[]),
-			model_replies(
-				"Founded in 2016.",
-				'{"passed": true, "reason": "fact present"}',
-				"Founded in 2016.",
-				'{"passed": false, "reason": "did not refuse"}',
+			patch.object(flow_tasks, "run_as_user", return_value="flow@example.com"),
+			patch.object(flow_bridge, "new_job_session", return_value="s1"),
+			patch.object(
+				flow_bridge, "run_and_wait", side_effect=[frappe._dict(session="s1", output=text) for text in replies]
 			),
 		):
 			knowledge_tests.execute_run(run.name)
