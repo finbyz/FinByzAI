@@ -90,7 +90,10 @@ after_migrate = ["finbyzai.install.after_migrate", "finbyzai.hub.setup.after_mig
 # Frappe Flow (FinByzAI hub)
 # --------------------------
 # the probe agent and trigger sync only with `finbyzai_hub_probe` in site config
-flow_agents = ["finbyzai.hub.probe.agents"]
+flow_agents = [
+	"finbyzai.hub.probe.agents",
+	"finbyzai.flow_jobs.knowledge_tests.agents",
+]
 flow_tools = [
 	"finbyzai.hub.probe.hub_probe_echo",
 	"finbyzai.hub.probe.hub_probe_server_time",
