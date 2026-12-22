@@ -43,7 +43,8 @@ def collect_session_usage(session: str, flow_run: str | None = None, *, client=N
 		ledger.log_call(
 			source="Flow",
 			model=info["model"],
-			input_tokens=row["input_tokens"],
+			# Flow counts cached text inside input_tokens; the ledger keeps it apart, once
+			input_tokens=max(row["input_tokens"] - row["cache_read_tokens"] - row["cache_write_tokens"], 0),
 			output_tokens=row["output_tokens"],
 			cache_read_tokens=row["cache_read_tokens"],
 			cache_write_tokens=row["cache_write_tokens"],

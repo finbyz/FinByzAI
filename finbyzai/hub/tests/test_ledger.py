@@ -147,6 +147,8 @@ class TestFlowUsage(IntegrationTestCase):
 
 		calls = frappe.get_all("AI Call", filters={"flow_session": session.name}, fields=["*"])
 		self.assertEqual(len(calls), 3)
+		# Flow counts cached text inside input_tokens, the ledger only once
+		total["input_tokens"] -= total["cache_read_tokens"] + total["cache_write_tokens"]
 		for key in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"):
 			self.assertEqual(sum(call[key] for call in calls), total[key])
 		self.assertAlmostEqual(sum(call.cost for call in calls), total["cost"])
