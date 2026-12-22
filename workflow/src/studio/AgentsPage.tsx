@@ -8,86 +8,94 @@ type Card = {
   runs: number; cost_month: number; last_run: string | null; badges: string[]; grounding: string
 }
 
-type FunctionRow = { name: string; kind: string; model: string | null; enabled: number; description: string | null; runs: number; cost_month: number; old_names: string[] }
-type OldAgent = { name: string; model: string | null; knowledge_base: string | null; used_by: string[] }
-const KINDS = [['chat', 'Chat agents'], ['tasks', 'Task agents'], ['old', 'Not moved yet']] as const
-type Kind = (typeof KINDS)[number][0]
+type FunctionRow = { name: string; model: string | null; enabled: number; description: string | null; runs: number; cost_month: number; old_names: string[]; used_by: string[] }
+type OldAgent = { name: string; model: string | null; used_by: string[] }
+type Kind = 'Chat' | 'Task' | 'Old engine'
+type Row = { key: string; kind: Kind; title: string; id: string; to?: string; href?: string; enabled: boolean; model: string | null; detail?: string | null; use: string; usedBy: string[]; badges: string[]; words: string }
+
+const KINDS: [Kind, string, string][] = [
+  ['Chat', 'Chat', 'Holds a conversation and uses tools.'],
+  ['Task', 'Task', 'Does one job each time the ERP calls it, such as writing meeting minutes.'],
+  ['Old engine', 'Old engine', 'Works as before. It has not moved to the new engine yet.'],
+]
+
+/** Every agent once. If the task and old lists fail to load, the chat agents still show. */
+async function loadAgents(): Promise<{ rows: Row[]; partial: boolean }> {
+  const [chat, rest] = await Promise.all([
+    hub<Card[]>('list_agents'),
+    hub<{ functions: FunctionRow[]; old_agents: OldAgent[] }>('list_functions').catch(() => null),
+  ])
+  const use = (runs: number, cost: number) => `${runs} runs · ${money(cost)} this month`
+  const rows: Omit<Row, 'words'>[] = [
+    ...chat.map((agent) => ({
+      key: `chat:${agent.name}`, kind: 'Chat' as const, title: plainName(agent.title || agent.name), id: agent.name, to: `/agents/${encodeURIComponent(agent.name)}`, enabled: !!agent.enabled,
+      model: agent.model, use: use(agent.runs, agent.cost_month), usedBy: [], badges: [...agent.badges.filter((badge) => badge !== 'Chat'), ...(agent.locked ? ['Locked'] : [])],
+    })),
+    ...(rest?.functions || []).map((row) => ({
+      key: `task:${row.name}`, kind: 'Task' as const, title: row.old_names[0] || plainName(row.name), id: row.name, href: `/desk/ai-function/${encodeURIComponent(row.name)}`, enabled: !!row.enabled,
+      model: row.model, detail: row.description?.startsWith('Converted from AI Agent') ? null : row.description, use: use(row.runs, row.cost_month), usedBy: row.used_by, badges: [],
+    })),
+    ...(rest?.old_agents || []).map((agent) => ({
+      key: `old:${agent.name}`, kind: 'Old engine' as const, title: agent.name, id: '', href: `/desk/ai-agent/${encodeURIComponent(agent.name)}`, enabled: true,
+      model: agent.model, use: 'The old engine does not count runs', usedBy: agent.used_by, badges: [],
+    })),
+  ]
+  return { rows: rows.map((row) => ({ ...row, words: [row.title, row.id, row.detail, ...row.usedBy].join(' ').toLowerCase() })), partial: !rest }
+}
 
 export function AgentsPage() {
-  const [kind, setKind] = useState<Kind>('chat')
+  const loaded = useLoad(loadAgents, 'agents')
+  const [search, setSearch] = useState('')
+  const [kind, setKind] = useState<Kind | ''>('')
+  const [status, setStatus] = useState('')
+  const all = loaded.data?.rows || []
+  const term = search.trim().toLowerCase()
+  const rows = all.filter((row) => (!kind || row.kind === kind) && (!term || row.words.includes(term)) && (!status || row.enabled === (status === 'On')))
+  const filter = (value: Kind | '', label: string, count: number) => (
+    <button key={label} type="button" className={kind === value ? primaryButton : secondaryButton} aria-pressed={kind === value} onClick={() => setKind(value)}>{label} {count}</button>
+  )
   return (
-    <Page title="Agents" subtitle="Chat agents hold a conversation and use tools. Task agents do one job each time, such as writing meeting minutes." actions={<StudioLink to="/agents/new" className={primaryButton}>New agent</StudioLink>}>
-      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Kind of agent">
-        {KINDS.map(([key, label]) => <button key={key} type="button" className={kind === key ? primaryButton : secondaryButton} aria-pressed={kind === key} onClick={() => setKind(key)}>{label}</button>)}
-      </div>
-      {kind === 'chat' ? <ChatAgents /> : <TaskAgents key={kind} old={kind === 'old'} />}
+    <Page title="Agents" subtitle="Every AI agent in this ERP, in one list." actions={<StudioLink to="/agents/new" className={primaryButton}>New agent</StudioLink>}>
+      <State loaded={loaded}>
+        {loaded.data && (
+          <>
+            <div className="mb-2 flex flex-wrap gap-2" role="group" aria-label="Kind of agent">
+              {filter('', 'All', all.length)}
+              {KINDS.map(([value, label]) => filter(value, label, all.filter((row) => row.kind === value).length))}
+            </div>
+            <p className="text-muted mb-4 text-sm">{KINDS.find(([value]) => value === kind)?.[2] || 'Chat agents hold a conversation. Task agents do one job each time. Old engine agents have not moved yet.'}</p>
+            {loaded.data.partial && <p className="text-muted mb-4 text-sm">Only chat agents are shown. The other agents could not be loaded: reload the page, or ask for access if this stays.</p>}
+            <div className="mb-4 flex flex-wrap gap-2">
+              <input className="studio-field max-w-xs" aria-label="Search agents" placeholder="Search by name or settings page" value={search} onChange={(event) => setSearch(event.target.value)} />
+              <select className="studio-field max-w-[10rem]" aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
+                <option value="">On and off</option><option>On</option><option>Off</option>
+              </select>
+            </div>
+            {rows.length ? (
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{rows.map((row) => <AgentCard key={row.key} row={row} />)}</ul>
+            ) : <Empty>No agents match.</Empty>}
+          </>
+        )}
+      </State>
     </Page>
   )
 }
 
-function TaskAgents({ old }: { old: boolean }) {
-  const loaded = useLoad(() => hub<{ functions: FunctionRow[]; old_agents: OldAgent[] }>('list_functions'), 'functions')
-  const [search, setSearch] = useState('')
-  const term = search.trim().toLowerCase()
-  const has = (...words: (string | null)[]) => !term || words.join(' ').toLowerCase().includes(term)
+function AgentCard({ row }: { row: Row }) {
+  const name = 'text-heading min-w-0 break-words font-bold'
   return (
-    <State loaded={loaded}>
-      {loaded.data && (
-        <>
-          <p className="text-muted mb-3 text-sm">{old ? 'These still run on the old engine. They work as before and will move to Flow.' : 'These are the AI Functions. Most were AI Agents before, and the ERP runs them in the background.'}</p>
-          <input className="studio-field mb-4 max-w-xs" aria-label="Search agents" placeholder="Search agents" value={search} onChange={(event) => setSearch(event.target.value)} />
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {old ? loaded.data.old_agents.filter((agent) => has(agent.name)).map((agent) => (
-              <li key={agent.name} className="surface-flat rounded-xl p-4">
-                <div className="flex items-start justify-between gap-2"><b className="text-heading">{agent.name}</b><Pill tone="warn">Old engine</Pill></div>
-                <p className="text-muted mt-1 text-xs">{agent.model || 'Default model'}</p>
-                {agent.used_by.length > 0 && <p className="mt-2 text-xs"><b>Runs {agent.used_by.join(', ')}</b></p>}
-              </li>
-            )) : loaded.data.functions.filter((row) => has(row.name, row.description, ...row.old_names)).map((row) => (
-              <li key={row.name} className="surface-flat rounded-xl p-4">
-                <div className="flex items-start justify-between gap-2"><b className="text-heading">{row.old_names[0] || plainName(row.name)}</b><Pill tone={row.enabled ? 'good' : 'plain'}>{row.enabled ? 'On' : 'Off'}</Pill></div>
-                <p className="text-muted mt-1 text-xs">{row.name} · {row.model || 'Default model'}</p>
-                {row.description && <p className="mt-2 text-xs">{row.description}</p>}
-                <p className="text-muted mt-2 text-xs">{row.runs} runs · {money(row.cost_month)} this month</p>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </State>
-  )
-}
-
-function ChatAgents() {
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
-  const loaded = useLoad(() => hub<Card[]>('list_agents', { search: search || undefined, status: status || undefined }), `${search}|${status}`)
-  return (
-    <>
-      <div className="mb-4 flex flex-wrap gap-2">
-        <input className="studio-field max-w-xs" aria-label="Search agents" placeholder="Search agents" value={search} onChange={(event) => setSearch(event.target.value)} />
-        <select className="studio-field max-w-[10rem]" aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
-          <option value="">All</option><option>Enabled</option><option>Disabled</option>
-        </select>
+    <li className="surface-flat rounded-xl p-4">
+      <div className="flex items-start justify-between gap-2">
+        {row.to ? <StudioLink to={row.to} className={name}>{row.title}</StudioLink> : <a href={row.href} className={name}>{row.title}</a>}
+        <span className="flex shrink-0 gap-1"><Pill tone={row.kind === 'Old engine' ? 'warn' : 'plain'}>{row.kind}</Pill><Pill tone={row.enabled ? 'good' : 'plain'}>{row.enabled ? 'On' : 'Off'}</Pill></span>
       </div>
-      <State loaded={loaded}>
-        {loaded.data && (loaded.data.length ? (
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {loaded.data.map((agent) => (
-              <li key={agent.name} className="surface-flat rounded-xl p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <StudioLink to={`/agents/${encodeURIComponent(agent.name)}`} className="text-heading font-bold">{plainName(agent.title || agent.name)}</StudioLink>
-                  <Pill tone={agent.enabled ? 'good' : 'plain'}>{agent.enabled ? 'On' : 'Off'}</Pill>
-                </div>
-                <p className="text-muted mt-1 text-xs">{agent.app || 'Custom'} · {agent.model || 'Default model'}{agent.locked ? ' · Locked' : ''}</p>
-                <p className="text-muted mt-2 text-xs">{agent.runs} runs · {money(agent.cost_month)} this month</p>
-                <div className="mt-2 flex flex-wrap gap-1">{agent.badges.map((badge) => <Pill key={badge}>{badge}</Pill>)}</div>
-              </li>
-            ))}
-          </ul>
-        ) : <Empty>No agents match. Create one with New agent.</Empty>)}
-      </State>
-    </>
+      <p className="text-muted mt-1 break-words text-xs">{[row.id, row.model || 'Default model'].filter(Boolean).join(' · ')}</p>
+      {row.detail && <p className="mt-2 text-xs">{row.detail}</p>}
+      {row.usedBy.length > 0 && <p className="mt-2 text-xs"><b>Chosen in</b> {row.usedBy.join(', ')}</p>}
+      {row.kind === 'Old engine' && !row.usedBy.length && <p className="text-muted mt-2 text-xs">No settings page chooses it. App code may still call it by name.</p>}
+      <p className="text-muted mt-2 text-xs">{row.use}</p>
+      {row.badges.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{row.badges.map((badge) => <Pill key={badge}>{badge}</Pill>)}</div>}
+    </li>
   )
 }
 

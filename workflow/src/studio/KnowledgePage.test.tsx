@@ -27,7 +27,8 @@ beforeEach(() => {
         sources: site ? Array.from({ length: 30 }, (_, i) => ({ name: `S${i}`, title: `Page ${i}`, source_type: 'Text', status: 'Completed', chunk_count: 2, url: null, error_log: null })) : [],
       }
     }
-    if (method === 'list_functions') return { functions: [{ name: 'meeting_mom', kind: 'Text', model: 'claude', enabled: 1, description: null, runs: 7, cost_month: 1, old_names: ['Meeting MOM Agent'] }], old_agents: [{ name: 'Old Bot', model: 'haiku', knowledge_base: null, used_by: ['Website chatbot'] }] }
+    if (method === 'list_agents') return [{ name: 'app/helper', title: 'Helper', app: null, model: null, enabled: 0, locked: false, runs: 0, cost_month: 0, last_run: null, badges: ['Chat'], grounding: 'Off' }]
+    if (method === 'list_functions') return { functions: [{ name: 'meeting_mom', kind: 'Text', model: 'claude', enabled: 1, description: null, runs: 7, cost_month: 1, old_names: ['Meeting MOM Agent'], used_by: ['Meeting Logs Settings'] }], old_agents: [{ name: 'Old Bot', model: 'haiku', knowledge_base: null, used_by: ['Website chatbot'] }, { name: 'Lone Bot', model: null, knowledge_base: null, used_by: [] }] }
     return []
   })
 })
@@ -53,11 +54,25 @@ it('removes an empty knowledge base only after a second click', async () => {
   expect(await screen.findByText('Chat Agent')).toBeTruthy()
 })
 
-it('shows the task agents by the names people know, and the old ones', async () => {
+it('lists every agent once, whatever engine runs it', async () => {
   render(<MemoryRouter><AgentsPage /></MemoryRouter>)
-  fireEvent.click(screen.getByText('Task agents'))
-  expect(await screen.findByText('Meeting MOM Agent')).toBeTruthy()
-  expect(screen.getByText(/7 runs/)).toBeTruthy()
-  fireEvent.click(screen.getByText('Not moved yet'))
-  expect(await screen.findByText('Runs Website chatbot')).toBeTruthy()
+  expect(await screen.findByText('All 4')).toBeTruthy()
+  for (const name of ['Helper', 'Meeting MOM Agent', 'Old Bot', 'Lone Bot']) expect(screen.getByText(name)).toBeTruthy()
+  expect(screen.getByText('Meeting MOM Agent').getAttribute('href')).toBe('/desk/ai-function/meeting_mom')
+  expect(screen.getByText('Meeting Logs Settings')).toBeTruthy()
+  expect(screen.getByText(/App code may still call it/)).toBeTruthy()
+  fireEvent.click(screen.getByText('Old engine 2'))
+  expect(screen.queryByText('Helper')).toBeNull()
+  fireEvent.click(screen.getByText('All 4'))
+  fireEvent.change(screen.getByLabelText('Search agents'), { target: { value: 'meeting logs' } })
+  expect(screen.queryByText('Old Bot')).toBeNull()
+  expect(screen.getByText('Meeting MOM Agent')).toBeTruthy()
+})
+
+it('still shows the chat agents to a user who may not read the rest', async () => {
+  const answer = hub.getMockImplementation()!
+  hub.mockImplementation(async (method: string, args: unknown) => { if (method === 'list_functions') throw new Error('Not permitted'); return answer(method, args) })
+  render(<MemoryRouter><AgentsPage /></MemoryRouter>)
+  expect(await screen.findByText('Helper')).toBeTruthy()
+  expect(screen.getByText(/Only chat agents are shown/)).toBeTruthy()
 })

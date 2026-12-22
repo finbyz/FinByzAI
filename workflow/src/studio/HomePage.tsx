@@ -16,6 +16,7 @@ type Setup = {
 
 type Home = {
   setup?: Setup
+  agents?: { chat: number; task: number; old: number; total: number }
   spend_today: number | null
   spend_month: number | null
   runs: { today: number; failed_today: number; waiting_approval: number } | null
@@ -36,7 +37,8 @@ export function HomePage() {
         {home && (
           <>
             {home.setup && <FirstSteps setup={home.setup} />}
-            <section aria-label="Numbers" className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <section aria-label="Numbers" className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {home.agents && <StudioLink to="/agents"><Metric label="Agents" value={String(home.agents.total)} note={`${home.agents.chat} chat, ${home.agents.task} task${home.agents.old ? `, ${home.agents.old} on the old engine` : ''}`} /></StudioLink>}
               <Metric label="Spend today" value={money(home.spend_today)} />
               <Metric label="Spend this month" value={money(home.spend_month)} />
               <Metric label="Runs today" value={home.runs ? String(home.runs.today) : '–'} note={home.runs ? `${home.runs.failed_today} failed` : undefined} />

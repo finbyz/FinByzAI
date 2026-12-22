@@ -20,6 +20,8 @@ SOURCE_LIMIT = 2000  # a website base has a source per page; the page itself sho
 # Apps that read a Flow knowledge base outside an agent or AI Function (a chatbot, a search box) list
 # themselves here: a function that returns [{knowledge_base, title, kind, enabled, old_agent}].
 KNOWLEDGE_USERS_HOOK = "finbyzai_knowledge_users"
+# Doctypes that link an AI Agent as a record of what ran, not as a setting that chooses it.
+AGENT_HISTORY_DOCTYPES = ("AI Conversation", "Automation AI Profile Version", "Invoice Bot Request")
 LOCKED_FIELDS = {"enabled", "model"}  # a code-declared agent may change only these, as Flow intends
 
 
@@ -97,6 +99,7 @@ def studio_home() -> dict:
 		"spend_today": spend(today),
 		"spend_month": spend(month),
 		"runs": runs,
+		"agents": _agent_counts(),
 		"top_agents": top,
 		"engines": [
 			{"app": e.get("app"), "title": e.get("title"), "status": e.get("status"), "enabled": e.get("enabled")}
@@ -106,6 +109,41 @@ def studio_home() -> dict:
 
 
 # --- agents ----------------------------------------------------------------------------
+
+
+def _old_agents() -> list[dict]:
+	"""The old AI Agent records. A row with ai_function or flow_agent only points to where it moved."""
+	if not frappe.db.exists("DocType", "AI Agent"):
+		return []
+	return frappe.get_all("AI Agent", filters={"disabled": 0}, fields=["name", "ai_function", "flow_agent", "llm", "knowledge_base"], order_by="name")
+
+
+def _agent_counts() -> dict:
+	"""The same agents the Agents page lists, by type. A pointer is not counted twice."""
+	counts = {
+		"chat": frappe.db.count("Flow Agent"),
+		"task": frappe.db.count("AI Function"),
+		"old": sum(1 for a in _old_agents() if not a.ai_function and not a.flow_agent),
+	}
+	return {**counts, "total": sum(counts.values())}
+
+
+def _agent_settings() -> dict[str, list[str]]:
+	"""Old agent name to the settings pages that choose it, read from every Link field to AI Agent."""
+	fields = frappe.get_all("DocField", filters={"fieldtype": "Link", "options": "AI Agent", "parent": ("not in", AGENT_HISTORY_DOCTYPES)}, fields=["parent as dt", "fieldname"])
+	fields += frappe.get_all("Custom Field", filters={"fieldtype": "Link", "options": "AI Agent", "dt": ("not in", AGENT_HISTORY_DOCTYPES)}, fields=["dt", "fieldname"])
+	users: dict[str, set[str]] = {}
+	for field in fields:
+		if frappe.get_meta(field.dt).issingle:
+			names = [frappe.db.get_single_value(field.dt, field.fieldname)]
+		elif frappe.db.table_exists(field.dt) and frappe.db.has_column(field.dt, field.fieldname):
+			names = frappe.get_all(field.dt, filters={field.fieldname: ("is", "set")}, pluck=field.fieldname, distinct=True, order_by=None)
+		else:
+			continue
+		for name in names:
+			if name:
+				users.setdefault(name, set()).add(field.dt)
+	return {name: sorted(doctypes) for name, doctypes in users.items()}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -175,19 +213,19 @@ def list_functions() -> dict:
 	# the names people knew these by, before they moved to AI Functions
 	old_names: dict[str, list[str]] = {}
 	old_agents: list[dict] = []
-	if frappe.db.exists("DocType", "AI Agent"):
-		for row in frappe.get_all("AI Agent", filters={"disabled": 0}, fields=["name", "ai_function", "flow_agent", "llm", "knowledge_base"], order_by="name"):
-			if row.ai_function:
-				old_names.setdefault(row.ai_function, []).append(row.name)
-			elif not row.flow_agent:
-				old_agents.append(row)
-	users: dict[str, list[str]] = {}
+	for row in _old_agents():
+		if row.ai_function:
+			old_names.setdefault(row.ai_function, []).append(row.name)
+		elif not row.flow_agent:
+			old_agents.append(row)
+	users = _agent_settings()
 	for row in _app_knowledge_users():
 		if row.get("old_agent"):
 			users.setdefault(row["old_agent"], []).append(": ".join(v for v in (row.get("kind"), row.get("title")) if v))
 	for function in functions:
 		used = usage.get(function.prompt) or {}
 		function.update(runs=used.get("runs") or 0, cost_month=flt(used.get("cost")), last_run=used.get("last"), old_names=old_names.get(function.name, []))
+		function["used_by"] = sorted({page for old in function.old_names for page in users.get(old, [])})
 	return {
 		"functions": sorted(functions, key=lambda f: (-f.runs, f.name)),
 		"old_agents": [{"name": a.name, "model": a.llm, "knowledge_base": a.knowledge_base, "used_by": users.get(a.name, [])} for a in old_agents],

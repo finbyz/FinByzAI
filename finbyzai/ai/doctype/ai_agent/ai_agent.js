@@ -49,8 +49,26 @@ function applySchemaDefaults(schema, current = {}) {
   return result;
 }
 
+/** Where a moved agent really runs. Its old record is only a name that settings and code still use. */
+function moved_to(doc) {
+  if (doc.ai_function) return { label: __("AI Function"), name: doc.ai_function, url: `/desk/ai-function/${encodeURIComponent(doc.ai_function)}` };
+  if (doc.flow_agent) return { label: __("Agent"), name: doc.flow_agent, url: `/ai/agents/${encodeURIComponent(doc.flow_agent)}` };
+  return null;
+}
+
+function show_where_it_moved(frm) {
+  const target = moved_to(frm.doc);
+  if (!target || frm.is_new()) return false;
+  frm.disable_form();
+  const link = `<a href="${target.url}">${frappe.utils.escape_html(target.name)}</a>`;
+  frm.set_intro(__("This agent has moved. It now runs as {0} {1}. Change its prompt and model there: this old record only keeps the name that settings pages use.", [target.label, link]), "blue");
+  frm.add_custom_button(__("Open {0}", [target.label]), () => window.open(target.url, "_self"));
+  return true;
+}
+
 frappe.ui.form.on("AI Agent", {
     refresh(frm) {
+        if (show_where_it_moved(frm)) return;
         frm.trigger("generation_controls");
         // A test run spends LLM credit and saves a conversation, so it needs Write.
         if (frm.doc.name && frm.has_perm("write")) {
@@ -91,6 +109,7 @@ frappe.ui.form.on("AI Agent", {
     async generation_controls(frm) {
         const request = (frm.generation_request || 0) + 1;
         frm.generation_request = request;
+        if (moved_to(frm.doc)) return;  // the form is read only
         let model = frm.doc.llm;
         if (frm.doc.agent_type === "Gemini Cache Agent" && frm.doc.gemini_cache) {
             const result = await frappe.db.get_value("Gemini Cache", frm.doc.gemini_cache, "llm");

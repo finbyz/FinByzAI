@@ -1,7 +1,7 @@
 {
  "app": "finbyzai",
  "charts": [],
- "content": "[{\"id\": \"aiIntro001\", \"type\": \"paragraph\", \"data\": {\"text\": \"<p><b>FinByz AI</b> runs the AI agents in this ERP. <b>Studio</b> is where you build and watch them. <b>Flow chat</b> is where people talk to them. The cards below open the same records from the desk.</p><p><b>Start here:</b> 1. give people the <b>FinByzAI User</b> role, 2. check <b>Providers and Keys</b>, 3. open <b>Studio</b>, 4. try <b>Chat with an Agent</b>.</p>\", \"col\": 12}}, {\"id\": \"aiOnboard1\", \"type\": \"onboarding\", \"data\": {\"onboarding_name\": \"FinByz AI\", \"col\": 12}}, {\"id\": \"aiShort000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Open Studio\", \"col\": 3}}, {\"id\": \"aiShort001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Agent Chat\", \"col\": 3}}, {\"id\": \"aiShort002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"New Agent\", \"col\": 3}}, {\"id\": \"aiShort003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Usage and Costs\", \"col\": 3}}, {\"id\": \"aiNum00000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"AI Calls Today\", \"col\": 4}}, {\"id\": \"aiNum00001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Failed AI Calls Today\", \"col\": 4}}, {\"id\": \"aiNum00002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"AI Spend This Month\", \"col\": 4}}, {\"id\": \"aiHead0002\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Everything in FinByz AI</b></span>\", \"col\": 12}}, {\"id\": \"aiCard0000\", \"type\": \"card\", \"data\": {\"card_name\": \"Agents\", \"col\": 4}}, {\"id\": \"aiCard0001\", \"type\": \"card\", \"data\": {\"card_name\": \"AI Functions\", \"col\": 4}}, {\"id\": \"aiCard0002\", \"type\": \"card\", \"data\": {\"card_name\": \"Knowledge\", \"col\": 4}}, {\"id\": \"aiCard0003\", \"type\": \"card\", \"data\": {\"card_name\": \"Models and Providers\", \"col\": 4}}, {\"id\": \"aiCard0004\", \"type\": \"card\", \"data\": {\"card_name\": \"Usage and Costs\", \"col\": 4}}, {\"id\": \"aiCard0005\", \"type\": \"card\", \"data\": {\"card_name\": \"Channels and Automations\", \"col\": 4}}, {\"id\": \"aiCard0006\", \"type\": \"card\", \"data\": {\"card_name\": \"Settings\", \"col\": 4}}]",
+ "content": "[{\"id\": \"aiIntro001\", \"type\": \"paragraph\", \"data\": {\"text\": \"<p><b>FinByz AI</b> runs the AI agents in this ERP. <b>Studio</b> is where you build and watch them. <b>Flow chat</b> is where people talk to them. The cards below open the same records from the desk.</p><p><b>Start here:</b> 1. give people the <b>FinByzAI User</b> role, 2. check <b>Providers and Keys</b>, 3. open <b>Studio</b>, 4. try <b>Chat with an Agent</b>.</p>\", \"col\": 12}}, {\"id\": \"aiOnboard1\", \"type\": \"onboarding\", \"data\": {\"onboarding_name\": \"FinByz AI\", \"col\": 12}}, {\"id\": \"aiShort000\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Open Studio\", \"col\": 3}}, {\"id\": \"aiShort001\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Agent Chat\", \"col\": 3}}, {\"id\": \"aiShort002\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"All Agents\", \"col\": 3}}, {\"id\": \"aiShort003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Usage and Costs\", \"col\": 3}}, {\"id\": \"aiNum00000\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"AI Calls Today\", \"col\": 4}}, {\"id\": \"aiNum00001\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Failed AI Calls Today\", \"col\": 4}}, {\"id\": \"aiNum00002\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"AI Spend This Month\", \"col\": 4}}, {\"id\": \"aiHead0002\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Everything in FinByz AI</b></span>\", \"col\": 12}}, {\"id\": \"aiCard0000\", \"type\": \"card\", \"data\": {\"card_name\": \"Agents\", \"col\": 4}}, {\"id\": \"aiCard0001\", \"type\": \"card\", \"data\": {\"card_name\": \"AI Functions\", \"col\": 4}}, {\"id\": \"aiCard0002\", \"type\": \"card\", \"data\": {\"card_name\": \"Knowledge\", \"col\": 4}}, {\"id\": \"aiCard0003\", \"type\": \"card\", \"data\": {\"card_name\": \"Models and Providers\", \"col\": 4}}, {\"id\": \"aiCard0004\", \"type\": \"card\", \"data\": {\"card_name\": \"Usage and Costs\", \"col\": 4}}, {\"id\": \"aiCard0005\", \"type\": \"card\", \"data\": {\"card_name\": \"Channels and Automations\", \"col\": 4}}, {\"id\": \"aiCard0006\", \"type\": \"card\", \"data\": {\"card_name\": \"Settings\", \"col\": 4}}]",
  "creation": "2026-12-21 12:00:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -27,7 +27,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Agents",
+   "label": "Chat Agents",
    "link_count": 0,
    "link_to": "Flow Agent",
    "link_type": "DocType",
@@ -76,7 +76,7 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "AI Functions",
+   "label": "Task Agents (AI Functions)",
    "link_count": 0,
    "link_to": "AI Function",
    "link_type": "DocType",
@@ -339,7 +339,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-21 12:00:00.000000",
+ "modified": "2026-12-22 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "FinByzAI Hub",
  "module_onboarding": "FinByz AI",
@@ -389,9 +389,9 @@
   },
   {
    "color": "Green",
-   "label": "New Agent",
+   "label": "All Agents",
    "type": "URL",
-   "url": "/ai/agents/new"
+   "url": "/ai/agents"
   },
   {
    "color": "Grey",

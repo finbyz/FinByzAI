@@ -184,7 +184,25 @@ class TestFunctions(StudioTestCase):
 		result = api.list_functions()
 		self.assertTrue(result["functions"])
 		self.assertTrue(all("runs" in f and "old_names" in f for f in result["functions"]))
-		self.assertTrue(all("used_by" in a for a in result["old_agents"]))
+		self.assertTrue(all("used_by" in a for a in result["old_agents"] + result["functions"]))
+
+	def test_home_counts_the_agents_the_page_lists(self):
+		listed = api.list_functions()
+		counts = api.studio_home()["agents"]
+		self.assertEqual(counts["chat"], len(api.list_agents()))
+		self.assertEqual(counts["task"], len(listed["functions"]))
+		self.assertEqual(counts["old"], len(listed["old_agents"]))
+		self.assertEqual(counts["total"], counts["chat"] + counts["task"] + counts["old"])
+
+	def test_an_old_agent_shows_the_settings_page_that_chooses_it(self):
+		from finbyzai.hub.api import studio
+
+		name = next((a["name"] for a in api.list_functions()["old_agents"]), None)
+		if not name:
+			self.skipTest("no AI Agent on the old engine on this site")
+		frappe.db.set_single_value("Automation Settings", "ai_authoring_agent", name)
+		self.assertIn("Automation Settings", studio._agent_settings()[name])
+		self.assertIn("Automation Settings", next(a for a in api.list_functions()["old_agents"] if a["name"] == name)["used_by"])
 
 
 class TestTools(StudioTestCase):
