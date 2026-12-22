@@ -82,6 +82,13 @@ export function Pill({ children, tone = 'plain' }: { children: ReactNode; tone?:
   return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONES[tone]}`}>{children}</span>
 }
 
+/** "ai_crm/chat_agent" reads as "Chat agent". A title a person typed stays as it is. */
+export function plainName(title: string): string {
+  if (!/^[a-z0-9_-]+(\/[a-z0-9_-]+)?$/.test(title) || !/[_/]/.test(title)) return title
+  const words = title.split('/').pop()!.replace(/[_-]+/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 export const primaryButton = 'btn-core btn-primary'
 export const secondaryButton = 'btn-core btn-ghost'
 

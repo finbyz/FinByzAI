@@ -112,12 +112,14 @@ def run_knowledge_tests(knowledge_base: str | None = None, agent: str | None = N
 # FinByzAI Studio (TASK41816): the methods Studio calls, as finbyzai.hub.api.<name>
 from finbyzai.hub.api.studio import (  # noqa: E402,F401
 	add_knowledge_source,
+	delete_knowledge_base,
 	get_agent,
 	get_knowledge_base,
 	get_prompt,
 	get_skill,
 	list_agents,
 	list_chunks,
+	list_functions,
 	list_knowledge_bases,
 	list_models,
 	list_prompts,

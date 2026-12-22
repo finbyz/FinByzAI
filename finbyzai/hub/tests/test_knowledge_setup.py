@@ -14,7 +14,7 @@ class TestKnowledgeSetup(IntegrationTestCase):
 		self.assertTrue(report["embedding model"].startswith("skipped"))
 		ensure.assert_not_called()
 
-	def test_with_a_model_it_makes_the_three_bases_once(self):
+	def test_with_a_model_it_makes_the_website_base_once(self):
 		def exists(doctype, *args, **kwargs):
 			return knowledge_setup.WEBSITE_KB if args and args[0] == knowledge_setup.WEBSITE_KB else None
 
@@ -27,9 +27,8 @@ class TestKnowledgeSetup(IntegrationTestCase):
 			patch.object(frappe.db, "exists", side_effect=exists),
 		):
 			report = knowledge_setup.setup()
-		self.assertEqual(ensure.call_count, 3)
+		self.assertEqual(ensure.call_count, 1)
 		self.assertEqual(report["knowledge base FinByz website"], "kept")
-		self.assertEqual(report["knowledge base FinByz products and AI"], "done")
 
 	def test_a_model_without_credentials_is_not_picked(self):
 		with (

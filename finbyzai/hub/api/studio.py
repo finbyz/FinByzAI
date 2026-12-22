@@ -16,6 +16,10 @@ from finbyzai.permission_messages import check_doc_permission, require_list_perm
 from frappe.utils import flt, get_first_day, getdate, nowdate
 
 LIMIT = 200
+SOURCE_LIMIT = 2000  # a website base has a source per page; the page itself shows them in steps
+# Apps that read a Flow knowledge base outside an agent or AI Function (a chatbot, a search box) list
+# themselves here: a function that returns [{knowledge_base, title, kind, enabled, old_agent}].
+KNOWLEDGE_USERS_HOOK = "finbyzai_knowledge_users"
 LOCKED_FIELDS = {"enabled", "model"}  # a code-declared agent may change only these, as Flow intends
 
 
@@ -150,6 +154,44 @@ def list_agents(search: str | None = None, engine: str | None = None, status: st
 			locked=bool(agent.is_system_generated),
 		)
 	return agents
+
+
+@frappe.whitelist(methods=["GET"])
+def list_functions() -> dict:
+	"""The one-shot agents (AI Functions) with this month's use, and the old AI Agents not moved yet."""
+	hub_user()
+	require_list_permission("AI Function")
+	functions = frappe.get_list("AI Function", fields=["name", "kind", "engine", "model", "prompt", "enabled", "description"], order_by="name", limit=1000)
+	usage: dict[str, Any] = {}
+	if frappe.has_permission("AI Call", "read"):
+		for row in frappe.db.sql(
+			"""select version.prompt, count(*) as runs, sum(ai_call.cost) as cost, max(ai_call.creation) as last
+			from `tabAI Call` ai_call join `tabAI Prompt Version` version on version.name = ai_call.prompt_version
+			where ai_call.call_date >= %s group by version.prompt""",
+			_month_start(),
+			as_dict=True,
+		):
+			usage[row.prompt] = row
+	# the names people knew these by, before they moved to AI Functions
+	old_names: dict[str, list[str]] = {}
+	old_agents: list[dict] = []
+	if frappe.db.exists("DocType", "AI Agent"):
+		for row in frappe.get_all("AI Agent", filters={"disabled": 0}, fields=["name", "ai_function", "flow_agent", "llm", "knowledge_base"], order_by="name"):
+			if row.ai_function:
+				old_names.setdefault(row.ai_function, []).append(row.name)
+			elif not row.flow_agent:
+				old_agents.append(row)
+	users: dict[str, list[str]] = {}
+	for row in _app_knowledge_users():
+		if row.get("old_agent"):
+			users.setdefault(row["old_agent"], []).append(": ".join(v for v in (row.get("kind"), row.get("title")) if v))
+	for function in functions:
+		used = usage.get(function.prompt) or {}
+		function.update(runs=used.get("runs") or 0, cost_month=flt(used.get("cost")), last_run=used.get("last"), old_names=old_names.get(function.name, []))
+	return {
+		"functions": sorted(functions, key=lambda f: (-f.runs, f.name)),
+		"old_agents": [{"name": a.name, "model": a.llm, "knowledge_base": a.knowledge_base, "used_by": users.get(a.name, [])} for a in old_agents],
+	}
 
 
 def _agent_usage(names: list[str]) -> tuple[dict, dict]:
@@ -394,6 +436,7 @@ def list_knowledge_bases() -> list[dict]:
 	hub_user()
 	require_list_permission("Flow Knowledge Base")
 	bases = frappe.get_list("Flow Knowledge Base", fields=["name", "title", "enabled", "description", "is_system_generated"], limit=LIMIT)
+	users = _knowledge_users()
 	for base in bases:
 		sources = frappe.get_all("Flow Knowledge Source", filters={"knowledge_base": base.name}, fields=["status", "chunk_count"])
 		base.update(
@@ -401,26 +444,86 @@ def list_knowledge_bases() -> list[dict]:
 			chunks=sum(s.chunk_count or 0 for s in sources),
 			failed=sum(1 for s in sources if s.status == "Failed"),
 			pending=sum(1 for s in sources if s.status in ("Pending", "Processing")),
+			used_by=users.get(base.name, []),
 		)
-	return bases
+	return sorted(bases, key=lambda b: (-b.sources, b.title or b.name))
+
+
+def _app_knowledge_users() -> list[dict]:
+	"""What the hook's functions return. An app that fails here must not break Studio."""
+	rows: list[dict] = []
+	for path in frappe.get_hooks(KNOWLEDGE_USERS_HOOK):
+		try:
+			rows.extend(frappe.get_attr(path)() or [])
+		except Exception:
+			frappe.log_error(title=f"Knowledge users of {path} could not be read")
+	return rows
+
+
+def _knowledge_users() -> dict[str, list[dict]]:
+	"""Knowledge base to everything that reads it: Flow agents, AI Functions, and what apps list."""
+	users: dict[str, list[dict]] = {}
+	links = frappe.get_all("Flow Agent Knowledge Base", filters={"parenttype": "Flow Agent"}, fields=["parent", "knowledge_base"])
+	agents = {a.name: a for a in frappe.get_all("Flow Agent", filters={"name": ("in", [r.parent for r in links])}, fields=["name", "title", "enabled"])} if links else {}
+	for row in links:
+		if agent := agents.get(row.parent):
+			users.setdefault(row.knowledge_base, []).append({"kind": "Agent", "name": agent.name, "title": agent.title or agent.name, "enabled": agent.enabled})
+	links = frappe.get_all("AI Function Knowledge Base", filters={"parenttype": "AI Function"}, fields=["parent", "knowledge_base"])
+	functions = {f.name: f for f in frappe.get_all("AI Function", filters={"name": ("in", [r.parent for r in links])}, fields=["name", "enabled"])} if links else {}
+	for row in links:
+		if function := functions.get(row.parent):
+			users.setdefault(row.knowledge_base, []).append({"kind": "AI Function", "name": function.name, "title": function.name, "enabled": function.enabled})
+	for row in _app_knowledge_users():
+		if row.get("knowledge_base"):
+			title = row.get("title") or row.get("kind")
+			users.setdefault(row["knowledge_base"], []).append({"kind": row.get("kind") or "App", "name": title, "title": title, "enabled": 1 if row.get("enabled", 1) else 0})
+	for rows in users.values():
+		rows.sort(key=lambda u: (-int(u["enabled"] or 0), u["kind"], u["title"]))
+	return users
 
 
 @frappe.whitelist(methods=["GET"])
 def get_knowledge_base(name: str) -> dict:
 	hub_user()
-	frappe.get_doc("Flow Knowledge Base", name).check_permission("read")
+	doc = frappe.get_doc("Flow Knowledge Base", name)
+	doc.check_permission("read")
+	used_by = _knowledge_users().get(name, [])
+	last_test = (
+		frappe.get_all("Knowledge Test Run", filters={"knowledge_base": name, "status": "Done"}, fields=["passed", "total", "creation"], order_by="creation desc", limit=1)
+		if frappe.has_permission("Knowledge Test Run", "read")
+		else []
+	)
 	return {
 		"name": name,
+		"title": doc.title or name,
+		"description": doc.description,
+		"used_by": used_by,
+		"last_test": last_test[0] if last_test else None,
+		"can_delete": bool(doc.has_permission("delete") and not used_by and not frappe.db.exists("Flow Knowledge Source", {"knowledge_base": name})),
 		"sources": frappe.get_list(
 			"Flow Knowledge Source",
 			filters={"knowledge_base": name},
 			fields=["name", "title", "source_type", "status", "chunk_count", "url", "reference_doctype", "last_synced_at", "error_log"],
 			order_by="creation desc",
-			limit=LIMIT,
+			limit=SOURCE_LIMIT,
 		),
 		"sitemaps": frappe.get_list("Knowledge Sitemap", filters={"knowledge_base": name}, fields=["name", "sitemap_url", "status", "page_count", "last_synced_on"], limit=50),
 		"agents": [r.parent for r in frappe.get_all("Flow Agent Knowledge Base", filters={"knowledge_base": name, "parenttype": "Flow Agent"}, fields=["parent"])],
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_knowledge_base(name: str) -> dict:
+	"""Remove an empty knowledge base that nothing reads. One with sources or users is refused."""
+	hub_user()
+	doc = frappe.get_doc("Flow Knowledge Base", name)
+	check_doc_permission(doc, "delete")
+	if frappe.db.exists("Flow Knowledge Source", {"knowledge_base": name}):
+		frappe.throw(_("{0} still has sources. Only an empty knowledge base can be removed here.").format(name), frappe.ValidationError)
+	if users := _knowledge_users().get(name):
+		frappe.throw(_("{0} is used by {1}.").format(name, ", ".join(u["title"] for u in users)), frappe.ValidationError)
+	doc.delete()
+	return {"deleted": name}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -473,6 +576,7 @@ def list_tools() -> dict:
 	mcp = frappe.get_list(
 		"MCP Server Tool",
 		fields=["name", "parent", "tool_name", "enabled", "requires_approval", "flow_tool", "description"],
+		parent_doctype="MCP Server",  # a child table: without it Frappe refuses everyone but Administrator
 		limit=1000,
 	) if frappe.has_permission("MCP Server", "read") else []
 	for row in mcp:

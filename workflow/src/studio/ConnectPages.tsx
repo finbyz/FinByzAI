@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { hub } from '../lib/api'
-import { Empty, Field, Page, Pill, State, primaryButton, secondaryButton, useLoad } from './common'
+import { Empty, Field, Page, Pill, State, StudioLink, plainName, primaryButton, secondaryButton, useLoad } from './common'
 
 type Provider = { name: string; provider: string; enabled: number; base_url: string | null; has_key: boolean }
 type Model = { name: string; title: string; enabled: number; embedding: number; provider: string; model_id: string; context_window: number | null; has_key: boolean }
@@ -88,29 +88,46 @@ export function ModelsPage() {
   )
 }
 
-type Base = { name: string; title: string; enabled: number; description: string; sources: number; chunks: number; failed: number; pending: number }
+type UsedBy = { kind: string; name: string; title: string; enabled: number }
+type Base = { name: string; title: string; enabled: number; description: string | null; sources: number; chunks: number; failed: number; pending: number; used_by: UsedBy[] }
 type Source = { name: string; title: string; source_type: string; status: string; chunk_count: number; url: string | null; error_log: string | null }
-type KnowledgeDetail = { name: string; sources: Source[]; sitemaps: { name: string; sitemap_url: string; status: string; page_count: number }[]; agents: string[] }
+type KnowledgeDetail = {
+  name: string; title: string; description: string | null; sources: Source[]; used_by: UsedBy[]; can_delete: boolean
+  sitemaps: { name: string; sitemap_url: string; status: string; page_count: number }[]
+  last_test: { passed: number; total: number; creation: string } | null
+}
+const SOURCES_SHOWN = 25
+const count = (value: number, one: string, many = `${one}s`) => `${value.toLocaleString('en-US')} ${value === 1 ? one : many}`
+// a sitemap page is titled with its own address: show the path, the site is named above the list
+const sourceTitle = (source: Source) => (source.title === source.url ? source.title.replace(/^https?:\/\/[^/]+/, '') || '/' : source.title)
+const sourceTone = (status: string) => (status === 'Failed' ? 'bad' as const : status === 'Completed' || status === 'Ready' ? 'good' as const : 'warn' as const)
 
 export function KnowledgePage() {
-  const [open, setOpen] = useState('')
+  const [picked, setPicked] = useState('')
   const loaded = useLoad(() => hub<Base[]>('list_knowledge_bases'), 'bases')
+  const open = loaded.data?.some((base) => base.name === picked) ? picked : loaded.data?.[0]?.name ?? ''
   return (
-    <Page title="Knowledge" subtitle="Knowledge bases agents can ground their answers on.">
+    <Page title="Knowledge" subtitle="What your agents know. Each knowledge base shows who reads it and what is inside.">
       <State loaded={loaded}>
         {loaded.data && (loaded.data.length ? (
           <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
             <ul className="grid gap-2 self-start">
               {loaded.data.map((base) => (
                 <li key={base.name}>
-                  <button type="button" onClick={() => setOpen(base.name)} className="surface-flat w-full rounded-xl p-3 text-left" aria-pressed={open === base.name}>
+                  <button type="button" onClick={() => setPicked(base.name)} className={`surface-flat w-full rounded-xl p-4 text-left ${open === base.name ? 'ring-2 ring-[var(--primary)]' : ''}`} aria-pressed={open === base.name}>
                     <span className="text-heading block text-sm font-bold">{base.title || base.name}</span>
-                    <span className="text-muted text-xs">{base.sources} sources · {base.chunks} chunks{base.failed ? ` · ${base.failed} failed` : ''}{base.pending ? ` · ${base.pending} pending` : ''}</span>
+                    {base.description && <span className="text-muted mt-1 block text-xs">{base.description}</span>}
+                    <span className="mt-2 flex flex-wrap gap-1">
+                      <Pill tone={base.sources ? 'good' : 'warn'}>{base.sources ? count(base.sources, 'source') : 'Empty'}</Pill>
+                      <Pill>{base.used_by.length ? `Used by ${base.used_by.length}` : 'Not used'}</Pill>
+                      {base.failed > 0 && <Pill tone="bad">{base.failed} failed</Pill>}
+                      {base.pending > 0 && <Pill tone="warn">{base.pending} loading</Pill>}
+                    </span>
                   </button>
                 </li>
               ))}
             </ul>
-            {open ? <KnowledgeDetailView key={open} name={open} /> : <Empty>Choose a knowledge base.</Empty>}
+            <KnowledgeDetailView key={open} name={open} onChanged={loaded.reload} />
           </div>
         ) : <Empty>No knowledge bases yet. Create one in Flow, then add sources here.</Empty>)}
       </State>
@@ -118,67 +135,141 @@ export function KnowledgePage() {
   )
 }
 
-function KnowledgeDetailView({ name }: { name: string }) {
+function KnowledgeDetailView({ name, onChanged }: { name: string; onChanged: () => void }) {
   const loaded = useLoad(() => hub<KnowledgeDetail>('get_knowledge_base', { name }), name)
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
   const [url, setUrl] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [search, setSearch] = useState('')
+  const [shown, setShown] = useState(SOURCES_SHOWN)
+  const [confirming, setConfirming] = useState(false)
   const [message, setMessage] = useState('')
   const [chunks, setChunks] = useState<{ source: string; rows: { name: string; chunk_index: number; content: string }[] } | null>(null)
+  const failed = (failure: unknown, fallback: string) => setMessage(failure instanceof Error ? failure.message : fallback)
 
   async function add(type: 'Text' | 'URL') {
     setMessage('')
     try {
       await hub('add_knowledge_source', { knowledge_base: name, source_type: type, title, values: JSON.stringify(type === 'Text' ? { content: text } : { url }) }, true)
-      setTitle(''); setText(''); setUrl('')
+      setTitle(''); setText(''); setUrl(''); setAdding(false)
       loaded.reload()
+      onChanged()
     } catch (failure) {
-      setMessage(failure instanceof Error ? failure.message : 'Could not add source')
+      failed(failure, 'Could not add source')
     }
   }
 
   async function showChunks(source: string) {
-    const rows = await hub<{ name: string; chunk_index: number; content: string }[]>('list_chunks', { source, limit: 20 })
-    setChunks({ source, rows })
-  }
-
-  async function runQuestions() {
+    if (chunks?.source === source) return setChunks(null)
+    setMessage('')
     try {
-      const run = await hub<string>('run_knowledge_tests', { knowledge_base: name }, true)
-      setMessage(`Question test started: ${run}`)
+      setChunks({ source, rows: await hub<{ name: string; chunk_index: number; content: string }[]>('list_chunks', { source, limit: 20 }) })
     } catch (failure) {
-      setMessage(failure instanceof Error ? failure.message : 'Could not start the test')
+      failed(failure, 'Could not read this source')
     }
   }
 
+  async function runQuestions() {
+    setMessage('')
+    try {
+      await hub<string>('run_knowledge_tests', { knowledge_base: name }, true)
+      setMessage('Question test started. The score shows here when it is done, usually in a few minutes.')
+    } catch (failure) {
+      failed(failure, 'Could not start the test')
+    }
+  }
+
+  async function remove() {
+    setMessage('')
+    try {
+      await hub('delete_knowledge_base', { name }, true)
+      onChanged()
+    } catch (failure) {
+      setConfirming(false)
+      failed(failure, 'Could not remove it')
+    }
+  }
+
+  const data = loaded.data
+  const term = search.trim().toLowerCase()
+  const matches = data ? data.sources.filter((source) => !term || `${source.title} ${source.url ?? ''}`.toLowerCase().includes(term)) : []
   return (
     <State loaded={loaded}>
-      {loaded.data && (
-        <section>
-          <div className="mb-3 flex items-center justify-between"><h2 className="text-heading font-bold">{name}</h2><button type="button" className={secondaryButton} onClick={runQuestions}>Run question tests</button></div>
-          {loaded.data.agents.length > 0 && <p className="text-muted mb-3 text-xs">Used by {loaded.data.agents.join(', ')}</p>}
-          <ul className="surface-flat mb-5 divide-y divide-[var(--border-color)] rounded-xl">
-            {loaded.data.sources.map((source) => (
-              <li key={source.name} className="px-4 py-2 text-sm">
-                <div className="flex items-center justify-between gap-2"><span>{source.title}<span className="text-light text-xs"> · {source.source_type} · {source.chunk_count} chunks</span></span><span className="flex items-center gap-2"><Pill tone={source.status === 'Failed' ? 'bad' : source.status === 'Ready' ? 'good' : 'warn'}>{source.status}</Pill><button type="button" className="text-xs underline" onClick={() => showChunks(source.name)}>Chunks</button></span></div>
-                {source.error_log && <p className="mt-1 text-xs text-red-700">{source.error_log.slice(0, 200)}</p>}
-              </li>
-            ))}
-            {!loaded.data.sources.length && <li className="p-4"><Empty>No sources yet.</Empty></li>}
-          </ul>
-          <h3 className="text-heading mb-2 text-sm font-bold">Add a source</h3>
-          <div className="grid max-w-xl gap-3">
-            <Field label="Title"><input className="studio-field" value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
-            <Field label="Text"><textarea className="studio-field" rows={4} value={text} onChange={(event) => setText(event.target.value)} /></Field>
-            <div><button type="button" className={primaryButton} disabled={!title || !text} onClick={() => add('Text')}>Add text</button></div>
-            <Field label="Or a web address"><input className="studio-field" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" /></Field>
-            <div><button type="button" className={primaryButton} disabled={!title || !url} onClick={() => add('URL')}>Add address</button></div>
-            <p className="text-light text-xs">Files, sitemaps and bulk imports are added in Desk.</p>
+      {data && (
+        <section className="min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-heading text-lg font-bold">{data.title}</h2>
+              {data.description && <p className="text-muted text-sm">{data.description}</p>}
+              <p className="text-light mt-1 text-xs">
+                {count(data.sources.length, 'source')} · {count(data.sources.reduce((sum, source) => sum + (source.chunk_count || 0), 0), 'passage')}
+                {data.last_test ? ` · Last question test: ${data.last_test.passed} of ${data.last_test.total} passed` : ''}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {data.sources.length > 0 && <button type="button" className={secondaryButton} onClick={runQuestions}>Run question test</button>}
+              <button type="button" className={primaryButton} onClick={() => setAdding(!adding)} aria-expanded={adding}>{adding ? 'Close' : 'Add a source'}</button>
+            </div>
           </div>
           {message && <p role="status" className="mt-3 text-sm">{message}</p>}
-          {chunks && (
-            <div className="mt-5"><h3 className="text-heading mb-2 text-sm font-bold">Chunks of {chunks.source}</h3>
-              <ol className="grid gap-2">{chunks.rows.map((row) => <li key={row.name} className="surface-flat rounded-lg p-3 text-xs"><b>#{row.chunk_index}</b> {row.content.slice(0, 400)}</li>)}</ol></div>
+
+          <h3 className="text-heading mb-2 mt-6 text-sm font-bold">Used by</h3>
+          {data.used_by.length ? (
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {data.used_by.map((user) => (
+                <li key={`${user.kind}-${user.name}`} className="surface-flat flex items-center justify-between gap-2 rounded-xl px-4 py-3 text-sm">
+                  <span className="min-w-0">
+                    {user.kind === 'Agent' ? <StudioLink to={`/agents/${encodeURIComponent(user.name)}`} className="text-heading font-bold underline">{plainName(user.title)}</StudioLink> : <b className="text-heading">{plainName(user.title)}</b>}
+                    <span className="text-muted block break-all text-xs">{user.kind}{user.name !== plainName(user.title) ? ` · ${user.name}` : ''}</span>
+                  </span>
+                  <Pill tone={user.enabled ? 'good' : 'plain'}>{user.enabled ? 'On' : 'Off'}</Pill>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-muted text-sm">Nothing reads this knowledge base. Pick it in an agent, under Knowledge and grounding.</p>}
+
+          {adding && (
+            <div className="surface-flat mt-6 grid max-w-xl gap-3 rounded-xl p-4">
+              <h3 className="text-heading text-sm font-bold">Add a source</h3>
+              <Field label="Title"><input className="studio-field" value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+              <Field label="Text"><textarea className="studio-field" rows={4} value={text} onChange={(event) => setText(event.target.value)} /></Field>
+              <div><button type="button" className={primaryButton} disabled={!title || !text} onClick={() => add('Text')}>Add text</button></div>
+              <Field label="Or a web address"><input className="studio-field" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" /></Field>
+              <div><button type="button" className={primaryButton} disabled={!title || !url} onClick={() => add('URL')}>Add address</button></div>
+              <p className="text-light text-xs">Files, sitemaps and bulk imports are added in Desk.</p>
+            </div>
+          )}
+
+          <div className="mb-2 mt-6 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-heading text-sm font-bold">What is inside</h3>
+            {data.sources.length > SOURCES_SHOWN && <input className="studio-field max-w-xs" aria-label="Search sources" placeholder="Search sources" value={search} onChange={(event) => { setSearch(event.target.value); setShown(SOURCES_SHOWN) }} />}
+          </div>
+          {data.sitemaps.map((sitemap) => <p key={sitemap.name} className="text-muted mb-2 text-xs">Filled from {sitemap.sitemap_url} ({count(sitemap.page_count || 0, 'page')})</p>)}
+          {matches.length ? (
+            <ul className="surface-flat divide-y divide-[var(--border-color)] rounded-xl">
+              {matches.slice(0, shown).map((source) => (
+                <li key={source.name} className="px-4 py-2 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="min-w-0"><span className="block truncate" title={source.title}>{sourceTitle(source)}</span><span className="text-light block truncate text-xs">{source.url && source.url !== source.title ? `${source.url} · ` : ''}{count(source.chunk_count || 0, 'passage')}</span></span>
+                    <span className="flex shrink-0 items-center gap-2"><Pill tone={sourceTone(source.status)}>{source.status === 'Completed' ? 'Ready' : source.status}</Pill><button type="button" className="text-xs underline" aria-expanded={chunks?.source === source.name} onClick={() => showChunks(source.name)}>{chunks?.source === source.name ? 'Hide' : 'Read'}</button></span>
+                  </div>
+                  {source.error_log && <p className="mt-1 text-xs text-red-700">{source.error_log.slice(0, 200)}</p>}
+                  {chunks?.source === source.name && (
+                    <ol className="my-2 grid gap-2">{chunks.rows.map((row) => <li key={row.name} className="rounded-lg bg-[var(--subtle-fg)] p-3 text-xs">{row.content.slice(0, 400)}</li>)}{!chunks.rows.length && <li className="text-muted text-xs">No passages yet.</li>}</ol>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : <Empty>{data.sources.length ? 'No source matches.' : 'Nothing here yet. Add a source, or remove this knowledge base if you do not need it.'}</Empty>}
+          {matches.length > shown && <button type="button" className={`${secondaryButton} mt-3`} onClick={() => setShown(shown + 50)}>Show more ({(matches.length - shown).toLocaleString('en-US')} left)</button>}
+
+          {data.can_delete && (
+            <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">
+              {confirming ? (
+                <><span>Remove {data.title}? This cannot be undone.</span><button type="button" className={primaryButton} onClick={remove}>Remove it</button><button type="button" className={secondaryButton} onClick={() => setConfirming(false)}>Keep it</button></>
+              ) : <button type="button" className={secondaryButton} onClick={() => setConfirming(true)}>Remove this empty knowledge base</button>}
+            </div>
           )}
         </section>
       )}

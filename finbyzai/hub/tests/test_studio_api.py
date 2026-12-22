@@ -146,7 +146,56 @@ class TestKnowledge(StudioTestCase):
 		self.assertEqual(len(api.get_knowledge_base(kb.name)["sources"]), before)
 
 
+	def test_a_base_lists_everything_that_reads_it(self):
+		kb = self.existing_kb()
+		agent = self.create_agent(knowledge_bases=[kb.name])
+		app = [{"knowledge_base": kb.name, "title": "Test bot", "kind": "Website chatbot", "enabled": 1}]
+		with patch("finbyzai.hub.api.studio._app_knowledge_users", return_value=app):
+			listed = next(b for b in api.list_knowledge_bases() if b.name == kb.name).used_by
+			detail = api.get_knowledge_base(kb.name)
+		self.assertIn(("Agent", agent["name"]), [(u["kind"], u["name"]) for u in listed])
+		self.assertIn(("Website chatbot", "Test bot"), [(u["kind"], u["name"]) for u in listed])
+		self.assertEqual(detail["used_by"], listed)
+		self.assertFalse(detail["can_delete"])
+
+	def test_an_app_that_fails_does_not_break_the_list(self):
+		with patch.object(frappe, "get_hooks", return_value=["finbyzai.no_such.function"]), patch.object(frappe, "log_error") as log:
+			from finbyzai.hub.api import studio
+
+			self.assertEqual(studio._app_knowledge_users(), [])
+		log.assert_called_once()
+
+	def test_only_an_empty_unused_base_can_be_removed(self):
+		self.existing_kb()
+		name = frappe.get_doc({"doctype": "Flow Knowledge Base", "title": "studio-test-empty"}).insert().name
+		agent = self.create_agent(knowledge_bases=[name])
+		with self.assertRaises(frappe.ValidationError):
+			api.delete_knowledge_base(name)
+		api.save_agent(json.dumps({"knowledge_bases": []}), name=agent["name"])
+		with patch("finbyzai.hub.api.studio.frappe.db.exists", return_value="SRC-1"), self.assertRaises(frappe.ValidationError):
+			api.delete_knowledge_base(name)
+		self.assertTrue(api.get_knowledge_base(name)["can_delete"])
+		self.assertEqual(api.delete_knowledge_base(name), {"deleted": name})
+		self.assertFalse(frappe.db.exists("Flow Knowledge Base", name))
+
+
+class TestFunctions(StudioTestCase):
+	def test_functions_show_use_and_old_agents(self):
+		result = api.list_functions()
+		self.assertTrue(result["functions"])
+		self.assertTrue(all("runs" in f and "old_names" in f for f in result["functions"]))
+		self.assertTrue(all("used_by" in a for a in result["old_agents"]))
+
+
 class TestTools(StudioTestCase):
+	def test_a_system_manager_who_is_not_administrator_can_list_tools(self):
+		"""MCP Server Tool is a child table: Frappe checks it through its parent for everyone but Administrator."""
+		user = "studio-manager@example.com"
+		if not frappe.db.exists("User", user):
+			frappe.get_doc({"doctype": "User", "email": user, "first_name": "Studio Manager", "send_welcome_email": 0, "roles": [{"role": "System Manager"}]}).insert(ignore_permissions=True)
+		frappe.set_user(user)
+		self.assertIn("mcp", api.list_tools())
+
 	def test_tools_are_grouped_and_show_their_agents(self):
 		tools = api.list_tools()
 		self.assertIn("groups", tools)

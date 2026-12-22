@@ -1,19 +1,69 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { hub } from '../lib/api'
-import { Empty, Field, Page, Pill, State, StudioLink, money, primaryButton, secondaryButton, useLoad } from './common'
+import { Empty, Field, Page, Pill, State, StudioLink, money, plainName, primaryButton, secondaryButton, useLoad } from './common'
 
 type Card = {
   name: string; title: string; app: string | null; model: string | null; enabled: number; locked: boolean
   runs: number; cost_month: number; last_run: string | null; badges: string[]; grounding: string
 }
 
+type FunctionRow = { name: string; kind: string; model: string | null; enabled: number; description: string | null; runs: number; cost_month: number; old_names: string[] }
+type OldAgent = { name: string; model: string | null; knowledge_base: string | null; used_by: string[] }
+const KINDS = [['chat', 'Chat agents'], ['tasks', 'Task agents'], ['old', 'Not moved yet']] as const
+type Kind = (typeof KINDS)[number][0]
+
 export function AgentsPage() {
+  const [kind, setKind] = useState<Kind>('chat')
+  return (
+    <Page title="Agents" subtitle="Chat agents hold a conversation and use tools. Task agents do one job each time, such as writing meeting minutes." actions={<StudioLink to="/agents/new" className={primaryButton}>New agent</StudioLink>}>
+      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Kind of agent">
+        {KINDS.map(([key, label]) => <button key={key} type="button" className={kind === key ? primaryButton : secondaryButton} aria-pressed={kind === key} onClick={() => setKind(key)}>{label}</button>)}
+      </div>
+      {kind === 'chat' ? <ChatAgents /> : <TaskAgents key={kind} old={kind === 'old'} />}
+    </Page>
+  )
+}
+
+function TaskAgents({ old }: { old: boolean }) {
+  const loaded = useLoad(() => hub<{ functions: FunctionRow[]; old_agents: OldAgent[] }>('list_functions'), 'functions')
+  const [search, setSearch] = useState('')
+  const term = search.trim().toLowerCase()
+  const has = (...words: (string | null)[]) => !term || words.join(' ').toLowerCase().includes(term)
+  return (
+    <State loaded={loaded}>
+      {loaded.data && (
+        <>
+          <p className="text-muted mb-3 text-sm">{old ? 'These still run on the old engine. They work as before and will move to Flow.' : 'These are the AI Functions. Most were AI Agents before, and the ERP runs them in the background.'}</p>
+          <input className="studio-field mb-4 max-w-xs" aria-label="Search agents" placeholder="Search agents" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {old ? loaded.data.old_agents.filter((agent) => has(agent.name)).map((agent) => (
+              <li key={agent.name} className="surface-flat rounded-xl p-4">
+                <div className="flex items-start justify-between gap-2"><b className="text-heading">{agent.name}</b><Pill tone="warn">Old engine</Pill></div>
+                <p className="text-muted mt-1 text-xs">{agent.model || 'Default model'}</p>
+                {agent.used_by.length > 0 && <p className="mt-2 text-xs"><b>Runs {agent.used_by.join(', ')}</b></p>}
+              </li>
+            )) : loaded.data.functions.filter((row) => has(row.name, row.description, ...row.old_names)).map((row) => (
+              <li key={row.name} className="surface-flat rounded-xl p-4">
+                <div className="flex items-start justify-between gap-2"><b className="text-heading">{row.old_names[0] || plainName(row.name)}</b><Pill tone={row.enabled ? 'good' : 'plain'}>{row.enabled ? 'On' : 'Off'}</Pill></div>
+                <p className="text-muted mt-1 text-xs">{row.name} · {row.model || 'Default model'}</p>
+                {row.description && <p className="mt-2 text-xs">{row.description}</p>}
+                <p className="text-muted mt-2 text-xs">{row.runs} runs · {money(row.cost_month)} this month</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </State>
+  )
+}
+
+function ChatAgents() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const loaded = useLoad(() => hub<Card[]>('list_agents', { search: search || undefined, status: status || undefined }), `${search}|${status}`)
   return (
-    <Page title="Agents" subtitle="Each agent is a Flow Agent with its model, tools, knowledge and limits." actions={<StudioLink to="/agents/new" className={primaryButton}>New agent</StudioLink>}>
+    <>
       <div className="mb-4 flex flex-wrap gap-2">
         <input className="studio-field max-w-xs" aria-label="Search agents" placeholder="Search agents" value={search} onChange={(event) => setSearch(event.target.value)} />
         <select className="studio-field max-w-[10rem]" aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
@@ -26,7 +76,7 @@ export function AgentsPage() {
             {loaded.data.map((agent) => (
               <li key={agent.name} className="surface-flat rounded-xl p-4">
                 <div className="flex items-start justify-between gap-2">
-                  <StudioLink to={`/agents/${encodeURIComponent(agent.name)}`} className="text-heading font-bold">{agent.title || agent.name}</StudioLink>
+                  <StudioLink to={`/agents/${encodeURIComponent(agent.name)}`} className="text-heading font-bold">{plainName(agent.title || agent.name)}</StudioLink>
                   <Pill tone={agent.enabled ? 'good' : 'plain'}>{agent.enabled ? 'On' : 'Off'}</Pill>
                 </div>
                 <p className="text-muted mt-1 text-xs">{agent.app || 'Custom'} · {agent.model || 'Default model'}{agent.locked ? ' · Locked' : ''}</p>
@@ -37,7 +87,7 @@ export function AgentsPage() {
           </ul>
         ) : <Empty>No agents match. Create one with New agent.</Empty>)}
       </State>
-    </Page>
+    </>
   )
 }
 

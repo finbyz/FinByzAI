@@ -16,11 +16,8 @@ import frappe
 from finbyzai.hub import flow_bridge
 
 WEBSITE_KB = "FinByz website"
-KNOWLEDGE_BASES = {
-	WEBSITE_KB: "Pages of finbyz.tech. Filled from the sitemap.",
-	"FinByz marketing and sales": "Marketing and sales material.",
-	"FinByz products and AI": "Product and AI material.",
-}
+# Only the base that has content. Two empty ones (marketing and sales, products and AI) were dropped in 16.5.0.
+KNOWLEDGE_BASES = {WEBSITE_KB: "Pages of finbyz.tech. Filled from the sitemap."}
 # Site config key holding the website's sitemap URL. Not written here: the URL is a site fact.
 SITEMAP_CONFIG = "finbyzai_website_sitemap_url"
 EMBEDDING_MODEL_CONFIG = "finbyzai_embedding_model"
