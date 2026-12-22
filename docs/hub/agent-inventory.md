@@ -43,7 +43,7 @@ All 24 passed a live call on 14 Dec 2026 (test copy) and the 8 used in the last 
 | Finbyz Bot - AI Agent | Flow agent `chatforge/finbyz_bot`, public, "FinByz website" KB, `create_crm_lead` | Declared (chatforge `hub/5-flow-tools`, 4e02ce9). Not linked: it moves with the widget and API (`chatforge-migration.md`). |
 | Chat Agent | Flow agent `ai_crm/chat_agent` | Declared (ai_crm, 529c6b1). The old agent had no instructions, the text is new. Linked on migrate. |
 | Person Research | Flow agent `ai_crm/person_research`, web search and fetch, no confirmation card | Declared (ai_crm, 529c6b1). Linked on migrate. |
-| Related Links Finder Agent | Flow agent `finbyzweb/related_links_finder`, "FinByz website" KB | Declared (finbyzweb `hub/5-flow-tools`, 3e48fa2). Linked on migrate. |
+| Related Links Finder Agent | AI Function `related_links` (finbyzweb), "FinByz website" KB | Declared (finbyzweb `hub/5-flow-tools`, 3e48fa2). Linked on migrate. |
 | Content Writer, FAQ Generator, SEO Generator, Schema Builder v1, Chatbot Prompt Generator, LinkedIn Content Agent, Page Promotion Agent | AI Function, grounded on a Flow KB where the old agent had one, page read first where it had the URL tool | On migrate (finbyzai eb283fe, af7fd61). FAQ Generator becomes `faq_generator_with_knowledge`. Needs the three Flow KBs first (TASK41808). |
 | Job Skills Extractor | Hub function `job_skills_extractor` | Linked on migrate (fcbe0f3). |
 | FAQs Agent | Hub function `faq_generator` | Linked on migrate (fcbe0f3). |
@@ -52,7 +52,7 @@ All 24 passed a live call on 14 Dec 2026 (test copy) and the 8 used in the last 
 | Social Media Image Generation Agent | Image AI Function `social_media_image`, declared by ai_crm (ed6f2d4) | Not linked: no caller was found, and the shim would return a different shape than the old image path. Link it once its callers are checked. |
 
 Which KB maps where (proposed in TASK41808, please check): `finbyz_tech_knowledge_base` to "FinByz website",
-`finbyz_marketing_retriver` to "FinByz marketing and sales", `finbyz_tech_ai_knowledge_base` to "FinByz products and AI".
+`finbyz_marketing_retriver` and `finbyz_tech_ai_knowledge_base` to "FinByz website".
 
 Rules the converter follows: a URL-tool agent converts only with 3 steps or fewer, so researchers (Related Links Finder at
 12, Person Research at 25) stay Flow agents. A function may name only a handler from the hub or an engine app's

@@ -33,26 +33,27 @@ UNUSED_TOOLS = {"Email Builder Copilot": ("Generate Email Image",)}
 BUILTIN_FUNCTIONS = {
 	"Job Skills Extractor": "job_skills_extractor",
 	"FAQs Agent": "faq_generator",
+	"Related Links Finder Agent": "related_links",  # finbyzweb
 }
 # Old agents that became Flow agents in their owner app. Finbyz Bot is not listed: the website
 # bot moves with chatforge onto the public API and widget (docs/hub/chatforge-migration.md).
 FLOW_AGENTS = {
 	"Chat Agent": "ai_crm/chat_agent",
 	"Person Research": "ai_crm/person_research",
-	"Related Links Finder Agent": "finbyzweb/related_links_finder",
 }
 # "FAQ Generator" would take the name of the hub's faq_generator function.
 FUNCTION_NAMES = {"FAQ Generator": "faq_generator_with_knowledge"}
 CONVERTED_TIMEOUT = 180  # seconds; the old engine had no short limit
-# Old FinByzAI Knowledge Base to the Flow knowledge base that took it in (names proposed in
-# TASK41808). An agent with a knowledge base converts only when that Flow base exists.
+# Old FinByzAI Knowledge Base to the Flow knowledge base that took it in. finbyz_tech_ai was an
+# older crawl of finbyz.tech. finbyz_marketing was the home page and a private brand persona PDF:
+# that file must not go into the website base, which the public chatbot reads. An agent with a knowledge base converts only when that Flow base exists.
 KNOWLEDGE_BASE_MAP = {
 	"finbyz_tech_knowledge_base": "FinByz website",
 	"company_website_kb": "FinByz website",
 	"web_finbyz_tech_knowledge_base": "FinByz website",
-	"finbyz_marketing_retriver": "FinByz marketing and sales",
-	"marketing_knowledge_base": "FinByz marketing and sales",
-	"finbyz_tech_ai_knowledge_base": "FinByz products and AI",
+	"finbyz_marketing_retriver": "FinByz website",
+	"marketing_knowledge_base": "FinByz website",
+	"finbyz_tech_ai_knowledge_base": "FinByz website",
 }
 TOKEN = re.compile(r"\{\{|\}\}|\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
