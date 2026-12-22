@@ -111,17 +111,23 @@ class RunNotFinished(Exception):
 	"""A Flow run did not finish within the wait, or stopped for approval."""
 
 
-def run_agent_and_wait(
+def run_agent_and_wait(agent: str, input: str, **options) -> str:
+	"""The text answer of `run_and_wait`, for the old AgentService callers."""
+	return run_and_wait(agent, input, **options).output or ""
+
+
+def run_and_wait(
 	agent: str,
 	input: str,
 	*,
 	run_as: str | None = None,
+	session: str | None = None,
 	reference_doctype: str | None = None,
 	reference_name: str | None = None,
 	timeout: int = RUN_WAIT_SECONDS,
-) -> str:
-	"""Run `agent` and return its output once the run ends. For the old AgentService
-	callers, which expect an answer from one call.
+):
+	"""Run `agent` and return the Flow Run's name, session and output once it ends.
+	`session` continues an earlier run's conversation.
 
 	Background jobs only: the run is written by the flow server's callbacks in other
 	transactions, so the wait commits between reads (as Flow itself commits a new session).
@@ -134,13 +140,18 @@ def run_agent_and_wait(
 			title=_("Run in Background"),
 		)
 	run = start_agent_run(
-		agent, input, run_as=run_as, reference_doctype=reference_doctype, reference_name=reference_name
+		agent,
+		input,
+		run_as=run_as,
+		session=session,
+		reference_doctype=reference_doctype,
+		reference_name=reference_name,
 	)
 	deadline = time.monotonic() + timeout
 	while True:
 		if not frappe.flags.in_test:
 			frappe.db.commit()  # nosemgrep: frappe-manual-commit -- see docstring: read the callbacks' writes
-		row = frappe.db.get_value("Flow Run", run.name, ["status", "output", "error"], as_dict=True)
+		row = frappe.db.get_value("Flow Run", run.name, ["name", "session", "status", "output", "error"], as_dict=True)
 		if row.status in FINISHED:
 			break
 		if row.status == "Paused":
@@ -150,7 +161,17 @@ def run_agent_and_wait(
 		time.sleep(1)
 	if row.status != "Completed":
 		frappe.throw(_("Flow run {0} {1}: {2}").format(run.name, row.status.lower(), row.error or ""))
-	return row.output or ""
+	return row
+
+
+def new_job_session(agent: str, title: str, *, run_as: str | None = None) -> str:
+	"""A session for a one-shot job, not a chat. Flow makes a paid call to name an untitled
+	session and may suggest replies in a chat; a title and the Trigger source avoid both."""
+	from frappe.flow.lib.session import new_session
+
+	flow_version_ok()
+	with _as_user(run_as):
+		return new_session(agent, title=title, source="Trigger").name
 
 
 def get_run(name: str):
