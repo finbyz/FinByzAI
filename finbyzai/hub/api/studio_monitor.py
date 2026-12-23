@@ -90,7 +90,7 @@ def _flow_rows(agent, user, status, from_date, to_date, record) -> list[dict]:
 	agents = {s.name: s.agent for s in frappe.get_all("Flow Session", filters={"name": ("in", [r.session for r in runs])}, fields=["name", "agent"])} if runs else {}
 	costs = _costs("flow_run", [r.name for r in runs])
 	return [
-		{"kind": "flow", "name": r.name, "title": agents.get(r.session) or r.session, "status": r.status, "user": r.owner, "when": r.creation,
+		{"kind": "flow", "name": r.name, "title": agents.get(r.session) or r.session, "agent": agents.get(r.session), "status": r.status, "user": r.owner, "when": r.creation,
 		 "record": f"{r.reference_doctype} {r.reference_name}" if r.reference_name else None, "cost": costs.get(r.name, 0)}
 		for r in runs
 	]
@@ -109,7 +109,7 @@ def _workflow_rows(user, status, from_date, to_date, record) -> list[dict]:
 	_range(filters, "started_at", from_date, to_date)
 	runs = frappe.get_list("Automation Run", filters=filters, fields=["name", "workflow", "status", "owner", "started_at", "record_doctype", "record_name"], order_by="started_at desc", limit=LIMIT)
 	return [
-		{"kind": "workflow", "name": r.name, "title": r.workflow, "status": r.status, "user": r.owner, "when": r.started_at,
+		{"kind": "workflow", "name": r.name, "title": r.workflow, "agent": None, "status": r.status, "user": r.owner, "when": r.started_at,
 		 "record": f"{r.record_doctype} {r.record_name}" if r.record_name else None, "cost": None}
 		for r in runs
 	]
@@ -128,12 +128,17 @@ def _function_rows(engine, user, status, from_date, to_date, record) -> list[dic
 	if record:
 		filters["reference_name"] = record
 	_range(filters, "call_date", from_date, to_date)
-	calls = frappe.get_list("AI Call", filters=filters, fields=["name", "model", "status", "user", "creation", "engine", "cost", "reference_doctype", "reference_name"], order_by="creation desc", limit=LIMIT)
+	calls = frappe.get_list("AI Call", filters=filters, fields=["name", "agent", "prompt_version", "model", "status", "user", "creation", "engine", "cost", "reference_doctype", "reference_name"], order_by="creation desc", limit=LIMIT)
 	return [
-		{"kind": "function", "name": c.name, "title": f"AI Function ({c.engine or 'hub'})", "status": c.status, "user": c.user, "when": c.creation,
+		{"kind": "function", "name": c.name, "title": f"AI Function ({c.engine or 'hub'})", "agent": _function_agent(c), "status": c.status, "user": c.user, "when": c.creation,
 		 "record": f"{c.reference_doctype} {c.reference_name}" if c.reference_name else None, "cost": flt(c.cost, 6)}
 		for c in calls
 	]
+
+
+def _function_agent(call) -> str | None:
+	"""The agent of an AI Function call. Calls logged without one still name their prompt ("resume_ranker-v2")."""
+	return call.agent or (call.prompt_version or "").rsplit("-v", 1)[0] or None
 
 
 def _costs(field: str, names: list[str]) -> dict[str, float]:
@@ -175,6 +180,7 @@ def _flow_detail(name: str) -> dict:
 	check_doc_permission(run, "read")
 	return {
 		"kind": "flow",
+		"agent": frappe.db.get_value("Flow Session", run.session, "agent"),
 		"name": run.name,
 		"status": run.status,
 		"input": run.input,
@@ -200,6 +206,7 @@ def _workflow_detail(name: str) -> dict:
 	cost, calls = agent_runtime.run_cost(name)
 	return {
 		"kind": "workflow",
+		"agent": None,
 		"name": run.name,
 		"status": run.status,
 		"error": run.error_message,
@@ -218,6 +225,7 @@ def _function_detail(name: str) -> dict:
 	check_doc_permission(call, "read")
 	return {
 		"kind": "function",
+		"agent": _function_agent(call),
 		"name": call.name,
 		"status": call.status,
 		"error": call.error,

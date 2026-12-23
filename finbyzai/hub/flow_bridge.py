@@ -146,6 +146,8 @@ def run_and_wait(
 		session=session,
 		reference_doctype=reference_doctype,
 		reference_name=reference_name,
+		# a job's run says Trigger like its session: Flow hides a service user's Manual runs from System Managers
+		source=(frappe.db.get_value("Flow Session", session, "source") if session else None) or "Manual",
 	)
 	deadline = time.monotonic() + timeout
 	while True:

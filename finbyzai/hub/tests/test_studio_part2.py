@@ -7,6 +7,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from finbyzai.hub import api, ledger
+from finbyzai.hub.api import studio_monitor as monitor
 from finbyzai.hub.tests.test_agent_runtime import FUNCTION, RUN_AS
 
 PLAIN_USER = "studio2-plain@example.com"
@@ -103,6 +104,15 @@ class TestMonitor(Studio2TestCase):
 		self.assertTrue(failed and all(row["status"] == "Failed" for row in failed))
 		detail = api.monitor_run("function", failed[0]["name"])
 		self.assertEqual(detail["error"], "boom")
+		self.assertEqual(detail["agent"], failed[0]["agent"])
+
+	def test_function_run_names_its_agent(self):
+		named = frappe._dict(agent="finbyz/meeting_mom", prompt_version="old-v1")
+		self.assertEqual(monitor._function_agent(named), "finbyz/meeting_mom")
+		self.assertEqual(monitor._function_agent(frappe._dict(prompt_version="page_placement_agent-v1")), "page_placement_agent")
+		self.assertIsNone(monitor._function_agent(frappe._dict()))
+
+	def test_unknown_kind_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):
 			api.monitor_runs(kind="nope")
 

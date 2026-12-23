@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { hub } from '../lib/api'
-import { Empty, Field, Page, Pill, State, StudioLink, money, primaryButton, secondaryButton, useLoad } from './common'
+import { Empty, Field, Page, Pill, State, StudioLink, money, plainName, primaryButton, secondaryButton, useLoad } from './common'
 
 // --- runs ------------------------------------------------------------------------------
 
-type RunRow = { kind: 'flow' | 'workflow' | 'function'; name: string; title: string; status: string; user: string; when: string; record: string | null; cost: number | null }
+type RunRow = { kind: 'flow' | 'workflow' | 'function'; name: string; title: string; agent: string | null; status: string; user: string; when: string; record: string | null; cost: number | null }
 type Filters = { kind: string; status: string; user: string; record: string; from_date: string; to_date: string }
 
 const KIND_LABEL: Record<RunRow['kind'], string> = { flow: 'Agent', workflow: 'Workflow', function: 'AI Function' }
@@ -45,11 +45,11 @@ export function RunsPage() {
           <>
             <div className="surface-flat overflow-x-auto rounded-xl">
               <table className="w-full text-left text-sm">
-                <thead className="text-muted text-xs"><tr><th className="p-3">Run</th><th>Kind</th><th>Status</th><th>User</th><th>Record</th><th>When</th><th>Cost</th></tr></thead>
+                <thead className="text-muted text-xs"><tr><th className="p-3">Agent or workflow</th><th>Kind</th><th>Status</th><th>User</th><th>Record</th><th>When</th><th>Cost</th></tr></thead>
                 <tbody>
                   {loaded.data.rows.map((row) => (
                     <tr key={`${row.kind}:${row.name}`} className="border-t border-[var(--border-color)]">
-                      <td className="p-3"><StudioLink to={`/runs/${row.kind}/${encodeURIComponent(row.name)}`} className="text-heading font-bold">{row.title}</StudioLink><span className="text-light block text-xs">{row.name}</span></td>
+                      <td className="p-3"><StudioLink to={`/runs/${row.kind}/${encodeURIComponent(row.name)}`} className="text-heading font-bold">{plainName(row.agent ?? row.title)}</StudioLink><span className="text-light block text-xs">{row.agent ? `${row.agent} · ${row.name}` : row.name}</span></td>
                       <td>{KIND_LABEL[row.kind]}</td>
                       <td><Pill tone={tone(row.status)}>{row.status}</Pill></td>
                       <td>{row.user}</td>
@@ -74,7 +74,7 @@ export function RunsPage() {
 
 type Call = { name: string; model: string; purpose: string | null; status: string; input_tokens: number; output_tokens: number; total_tokens: number; cost: number; latency_ms: number; error: string | null }
 type RunDetail = {
-  kind: RunRow['kind']; name: string; status: string; input?: string; output?: string; error?: string | null
+  kind: RunRow['kind']; name: string; agent: string | null; status: string; input?: string; output?: string; error?: string | null
   tool_calls: unknown[]; approvals: unknown[]; usage: unknown; ai_calls: Call[]
   record: { doctype: string; name: string } | null; links: Record<string, string | null>; can_save_as_workflow: boolean
 }
@@ -97,7 +97,7 @@ export function RunDetailPage() {
 
   const run = loaded.data
   return (
-    <Page title={`Run ${runId}`} subtitle={run ? KIND_LABEL[run.kind] : undefined} actions={<StudioLink to="/runs" className={secondaryButton}>All runs</StudioLink>}>
+    <Page title={run?.agent ? plainName(run.agent) : `Run ${runId}`} subtitle={run ? [KIND_LABEL[run.kind], run.agent, `run ${runId}`].filter(Boolean).join(' · ') : undefined} actions={<StudioLink to="/runs" className={secondaryButton}>All runs</StudioLink>}>
       <State loaded={loaded}>
         {run && (
           <div className="grid gap-5">
