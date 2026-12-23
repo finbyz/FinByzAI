@@ -161,7 +161,7 @@ const GROUPS = { engine: 'Engine', agent: 'Agent', user: 'User', model: 'Model',
 
 export function UsagePage() {
   const [days, setDays] = useState(30)
-  const [group, setGroup] = useState<keyof typeof GROUPS>('engine')
+  const [group, setGroup] = useState<keyof typeof GROUPS>('agent')
   const loaded = useLoad(() => hub<Usage>('usage_summary', { days, group_by: group }), `${days}:${group}`)
   const data = loaded.data
   const top = Math.max(...(data?.per_day.map((row) => row.cost) ?? [0]), 0.000001)
