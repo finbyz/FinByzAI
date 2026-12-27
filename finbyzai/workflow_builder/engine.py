@@ -318,10 +318,9 @@ def _render_record_text(value, record) -> str:
 	if "{{" not in text and "{%" not in text:
 		return text
 	try:
-		from jinja2.sandbox import SandboxedEnvironment
+		from .safe_template import render
 
-		env = SandboxedEnvironment(finalize=lambda val: "" if val is None else val)
-		return env.from_string(text).render(doc=record)
+		return render(text, {"doc": record}, finalize=lambda val: "" if val is None else val)
 	except Exception as exc:
 		# A bad placeholder must not fail the run; keep the text as typed. Say so in the
 		# log, or a user later receives a literal "{{ doc.x }}" and nobody can tell why.

@@ -127,6 +127,14 @@ def _render_snapshot(snapshot: dict, record, extra_context: dict | None = None) 
 	}
 
 
+def _render_subject(subject: str, record, extra_context: dict | None = None) -> str:
+	from .safe_template import render
+
+	as_dict = getattr(record, "as_dict", None)
+	values = frappe._dict(as_dict() if callable(as_dict) else dict(record or {}))
+	return render(subject, {**values, "doc": values, **(extra_context or {})})
+
+
 def resolve_email_content(
 	config: dict,
 	*,
@@ -139,8 +147,14 @@ def resolve_email_content(
 	if content_mode == "template":
 		template = get_email_template(config.get("email_template"), primary_doctype, check_permission=False)
 		override = resolve_value(config.get("subject_override"), record=record, outputs=outputs)
-		snapshot = _template_snapshot(template, str(override or "").strip() or None)
-		rendered = _render_snapshot(snapshot, record, extra_context)
+		override = str(override or "").strip()
+		snapshot = _template_snapshot(template, override or None)
+		if override:
+			# typed into the step, so it gets no database access, unlike the saved Email Template
+			subject = _render_subject(snapshot["subject"], record, extra_context)
+			rendered = {**_render_snapshot({**snapshot, "subject": ""}, record, extra_context), "subject": subject}
+		else:
+			rendered = _render_snapshot(snapshot, record, extra_context)
 		return {
 			"content_mode": "template",
 			"email_template": template.name,

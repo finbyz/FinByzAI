@@ -972,6 +972,8 @@ def _prompt_doc(record: dict) -> dict:
 
 
 def _provider_prompt(snapshot: dict, config: dict, context: dict, sources: list[dict], schema: dict) -> tuple[str, str]:
+	from .safe_template import render
+
 	is_inline = snapshot.get("prompt_mode") == "inline"
 	source_payload = [{key: row[key] for key in ("source_id", "title", "locator", "content")} for row in sources]
 
@@ -987,12 +989,12 @@ def _provider_prompt(snapshot: dict, config: dict, context: dict, sources: list[
 			"steps": context.get("steps") or {},
 		}
 		try:
-			system_rendered = frappe.render_template(system_tmpl, render_ctx)
+			system_rendered = render(system_tmpl, render_ctx)
 		except Exception:
 			system_rendered = system_tmpl
 		
 		try:
-			user_rendered = frappe.render_template(user_tmpl, render_ctx) if user_tmpl else ""
+			user_rendered = render(user_tmpl, render_ctx) if user_tmpl else ""
 		except Exception:
 			user_rendered = user_tmpl
 

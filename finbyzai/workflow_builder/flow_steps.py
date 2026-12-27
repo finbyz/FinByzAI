@@ -16,6 +16,7 @@ from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime
 from . import hub_adapters
 from .constants import RUN_TERMINAL_STATUSES
 from .errors import AutomationError
+from .safe_template import render
 
 ON_COMPLETE = "finbyzai.workflow_builder.flow_steps.on_flow_run_complete"
 FLOW_KIND = "flow_agent"
@@ -52,7 +53,7 @@ def run_as_problems(user: str | None, acting_user: str | None = None) -> list[st
 
 
 def _render(template: Any, record, outputs: dict) -> str:
-	return frappe.render_template(str(template or ""), {"doc": record, "outputs": outputs})
+	return render(template, {"doc": record, "outputs": outputs})
 
 
 def _config(node: dict) -> dict:
