@@ -213,8 +213,8 @@ frappe.ui.form.on("AI Agent", {
                             frappe.msgprint({
                                 title: r.message.success ? __('Success') : __('Error'),
                                 message: r.message.success
-                                    ? `<pre style="white-space:pre-wrap;word-wrap:break-word;">${JSON.stringify(r.message.response, null, 2)}</pre>`
-                                    : __(r.message.error || 'Unknown error'),
+                                    ? `<pre style="white-space:pre-wrap;word-wrap:break-word;">${frappe.utils.escape_html(JSON.stringify(r.message.response, null, 2) || "")}</pre>`
+                                    : frappe.utils.escape_html(r.message.error || __('Unknown error')),
                                 indicator: r.message.success ? 'green' : 'red'
                             });
                         }
