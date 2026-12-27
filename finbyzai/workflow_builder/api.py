@@ -13,6 +13,7 @@ from frappe.query_builder.functions import Count, JSONValue
 from frappe.utils import cint, validate_email_address
 
 from . import authoring, bulk, collaboration, emailing, engine, events, existing_enrollment, external, folders, observability, registry, webhooks
+from .constants import AUTOMATION_ROLES
 from .configuration import (
 	ai_actions_enabled,
 	automation_enabled,
@@ -352,11 +353,15 @@ def send_workflow_test_email(
 	record_name: str | None = None,
 ):
 	registry.require_builder()
-	workflow = _email_workflow(workflow_id)
+	workflow = _email_workflow(workflow_id, "write")
 	recipient = str(recipient or "").strip()
 	if any(character in recipient for character in (",", ";", "\n", "\r")):
 		raise AutomationError(_("Send a test to one email address at a time."))
 	validate_email_address(recipient, throw=True)
+	if not AUTOMATION_ROLES["publisher"].intersection(frappe.get_roles()) and not frappe.db.exists(
+		"User", {"email": recipient, "enabled": 1, "user_type": "System User"}
+	):
+		raise AutomationError(_("Send the test to the address of a user of this site. A Publisher can test with any address."))
 	_check_workflow_test_email_rate_limit()
 	record = _email_preview_record(workflow, record_name)
 	values = _object(config, "email configuration")
