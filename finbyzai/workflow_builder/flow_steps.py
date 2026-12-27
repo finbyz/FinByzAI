@@ -255,10 +255,6 @@ def execute_ai_function(run, token, node, record, value_record, outputs) -> dict
 CHOICE_FUNCTION = "classify"
 
 
-def choice_handles(config: dict) -> list[str]:
-	return [str(path.get("handle")) for path in config.get("paths") or [] if path.get("handle")]
-
-
 def execute_ai_choice(run, token, node, record, value_record, outputs) -> dict:
 	"""The AI must pick one named path. Low confidence or an unknown pick goes to `uncertain`."""
 	config = _config(node)

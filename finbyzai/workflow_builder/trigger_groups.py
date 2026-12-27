@@ -54,7 +54,3 @@ def all_triggers_satisfied(subscription_config: dict, workflow: str, record_doct
 	# Consume the matches so the record has to satisfy every trigger again.
 	frappe.db.delete("Automation Trigger Match", {**filters, "trigger_group_id": ["in", group_ids]})
 	return True
-
-
-def clear_matches(workflow: str) -> None:
-	frappe.db.delete("Automation Trigger Match", {"workflow": workflow})
