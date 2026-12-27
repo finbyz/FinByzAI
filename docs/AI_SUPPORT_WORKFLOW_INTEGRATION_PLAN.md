@@ -94,7 +94,6 @@ Relevant local implementation references:
 - [AI Agent schema](../finbyzai/ai/doctype/ai_agent/ai_agent.json)
 - [AI Agent controller](../finbyzai/ai/doctype/ai_agent/ai_agent.py)
 - [Agent service](../finbyzai/ai/agent/agent_service.py)
-- [Universal agent](../finbyzai/ai/agent/universal_agent.py)
 - [Knowledge Base controller](../finbyzai/ai/doctype/knowledge_base/knowledge_base.py)
 - [AI Tool schema](../finbyzai/ai/doctype/ai_tool/ai_tool.json)
 - [Workflow node registry](../finbyzai/workflow_builder/registry.py)
