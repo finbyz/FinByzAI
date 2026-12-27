@@ -1385,6 +1385,7 @@ def publish_workflow(workflow_name: str, draft_revision: int, *, activate: bool 
 			workflow.active_version = publication["latest_version"]
 			workflow.status = "ACTIVE"
 			workflow.state_version = cint(workflow.state_version) + 1
+			workflow.flags.lifecycle_change = True
 			workflow.save()
 			create_audit(workflow.name, "WORKFLOW_VERSION_ACTIVATED", {"version": publication["latest_version"]})
 			frappe.publish_realtime(
@@ -1490,6 +1491,7 @@ def publish_workflow(workflow_name: str, draft_revision: int, *, activate: bool 
 		workflow.active_version = previous_active_version
 		workflow.status = previous_status if previous_active_version else "DRAFT"
 	workflow.state_version = cint(workflow.state_version) + 1
+	workflow.flags.lifecycle_change = True
 	workflow.save()
 	create_audit(workflow.name, "WORKFLOW_PUBLISHED", {"version": version.name, "activate": activate})
 	frappe.publish_realtime(
@@ -1525,6 +1527,7 @@ def change_workflow_state(workflow_name: str, status: str) -> dict:
 			)
 	workflow.status = status
 	workflow.state_version = cint(workflow.state_version) + 1
+	workflow.flags.lifecycle_change = True
 	workflow.save()
 	frappe.db.set_value(
 		"Automation Trigger Subscription",
