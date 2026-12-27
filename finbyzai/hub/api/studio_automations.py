@@ -174,6 +174,7 @@ def _record(doctype: str, record_name: str):
 def preview_prompt(doctype: str, record_name: str, template: str) -> dict:
 	"""The prompt as the agent would see it for one record."""
 	hub_user()
+	require_permission("Agent Automation", "write")
 	from finbyzai.workflow_builder.flow_steps import _render
 
 	record = _record(doctype, record_name)
@@ -186,6 +187,7 @@ def test_automation(values: str | dict, record_name: str) -> dict:
 	no model call and writes nothing, so it costs nothing. Whether the agent's answer is good is
 	checked by running the agent itself, from Open chat on its page."""
 	hub_user()
+	require_permission("Agent Automation", "write")
 	from finbyzai.finbyzai_hub.doctype.agent_automation import agent_automation as form
 	from finbyzai.workflow_builder import engine
 	from finbyzai.workflow_builder.flow_steps import _render

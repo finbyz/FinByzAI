@@ -572,6 +572,10 @@ def add_knowledge_source(knowledge_base: str, source_type: str, title: str, valu
 	if source_type not in ("Text", "File", "URL", "DocType"):
 		frappe.throw(_("Choose Text, File, URL or DocType."), frappe.ValidationError)
 	extra = {k: v for k, v in _values(values).items() if k in ("content", "file", "url", "reference_doctype", "filters", "content_fields", "auto_sync")}
+	if source_type == "File" and extra.get("file"):
+		check_doc_permission(frappe.get_doc("File", {"file_url": extra["file"]}), "read")
+	if source_type == "DocType" and extra.get("reference_doctype"):
+		require_list_permission(extra["reference_doctype"])
 	from finbyzai.hub import flow_bridge
 
 	return flow_bridge.add_source(knowledge_base, source_type, title, **extra)
