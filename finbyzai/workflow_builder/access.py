@@ -65,7 +65,7 @@ def has_permission(doc, ptype, user=None, **kwargs):
 	# Frappe hooks can deny role-derived rights; DocShare still grants read/write.
 	if ptype in READ_TYPES:
 		return can_read_workflow(doc, user)
-	return not read_only(doc, user)
+	return ptype == "create" or doc.is_new() or _may_change(doc, user)
 
 
 def workflow_query_conditions(user=None, doctype=None) -> str:
