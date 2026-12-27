@@ -13,6 +13,18 @@ from finbyzai.hub import agent_runtime
 from finbyzai.workflow_builder import engine, flow_steps, hub_adapters
 from finbyzai.workflow_builder.schema import validate_graph
 
+# These tests run against the live site: keep the errors they raise on purpose out of the real Error Log.
+_no_error_log = patch("frappe.log_error")
+
+
+def setUpModule():
+	_no_error_log.start()
+
+
+def tearDownModule():
+	_no_error_log.stop()
+
+
 RUN_AS = "hub-automation-svc@example.com"
 FUNCTION = "job_skills_extractor"  # any enabled AI Function: the call is faked
 
