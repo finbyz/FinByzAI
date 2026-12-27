@@ -475,6 +475,22 @@ class TestAgentConversion(IntegrationTestCase):
 		doc.messages = [SimpleNamespace(type="human", content_type="image", content="image_url:{image_url}\n")]
 		agent_conversion._check_one_shot(doc)  # the caller's image_url input is passed on by the function
 
+	def test_a_function_sends_every_image_of_image_urls(self):
+		from finbyzai.hub import functions
+
+		run = functions.FunctionCall.__new__(functions.FunctionCall)
+		pages = [f"data:image/jpeg;base64,PAGE{n}" for n in range(functions.MAX_IMAGE_URLS)]
+		run.inputs = {"image_urls": pages}
+		parts = run._user_message("Read it")["content"]
+		self.assertEqual(parts[0], {"type": "text", "text": "Read it"})
+		self.assertEqual([part["image_url"]["url"] for part in parts[1:]], pages)
+
+		big = "data:image/jpeg;base64," + "A" * 6_500_000
+		for bad in ([*pages, pages[0]], ["http://example.com/a.jpg"], [pages[0], None], "data:image/png;base64,A", [big] * 3):
+			run.inputs = {"image_urls": bad}
+			with self.assertRaises(frappe.ValidationError):
+				run._user_message("Read it")
+
 	def test_a_function_sends_image_url_as_an_image(self):
 		from finbyzai.hub.functions import FunctionCall
 

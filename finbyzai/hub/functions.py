@@ -45,6 +45,8 @@ def run_function(
 
 
 MAX_IMAGE_URL_LENGTH = 7_000_000  # about a 5 MB image as base64
+MAX_IMAGE_URLS = 5  # images in one call, e.g. the pages of one document
+MAX_TOTAL_IMAGE_URL_LENGTH = 18_000_000  # all images of one call; some providers take 20 MB a request
 
 
 class FunctionCall:
@@ -100,7 +102,10 @@ class FunctionCall:
 		return "\n\n".join(f"[{i + 1}] {p.get('text') or p.get('content') or ''}" for i, p in enumerate(passages))
 
 	def _user_message(self, text: str) -> dict[str, Any]:
-		"""The user turn. An input named `image_url` (https or data:image URL) goes along as an image."""
+		"""The user turn. An input named `image_url` (https or data:image URL) goes along as an image,
+		and `image_urls` (a list, up to MAX_IMAGE_URLS) as several images in order."""
+		if self.inputs.get("image_urls"):
+			return _images_message(text, self.inputs["image_urls"])
 		url = self.inputs.get("image_url")
 		if not url:
 			return {"role": "user", "content": text}
@@ -254,6 +259,25 @@ class FunctionCall:
 
 
 # --- helpers --------------------------------------------------------------------
+
+def _images_message(text: str, urls: list[str]) -> dict[str, Any]:
+	"""A user turn with several images. A bad list stops the call: with an image left out,
+	the model would answer as if it had read them all."""
+	if not isinstance(urls, list | tuple):
+		frappe.throw(_("image_urls must be a list."))
+	if len(urls) > MAX_IMAGE_URLS:
+		frappe.throw(_("Too many images. Send up to {0} at a time.").format(MAX_IMAGE_URLS))
+	urls = [str(url or "").strip() for url in urls]
+	if any(not url.startswith(("https://", "data:image/")) for url in urls):
+		frappe.throw(_("Every image must be an https or data:image address."))
+	if any(url.startswith("data:image/") and len(url) > MAX_IMAGE_URL_LENGTH for url in urls):
+		frappe.throw(_("An image is too large to read. Use images under 5 MB."))
+	if sum(map(len, urls)) > MAX_TOTAL_IMAGE_URL_LENGTH:
+		frappe.throw(_("The images are too large to read together. Send fewer or smaller images."))
+	images = [{"type": "image_url", "image_url": {"url": url}} for url in urls]
+	return {"role": "user", "content": [{"type": "text", "text": text or "Read the images."}, *images]}
+
+
 
 def render(template: str, inputs: dict[str, Any]) -> str:
 	"""Jinja without database access, as Flow renders trigger prompts."""
