@@ -13,9 +13,27 @@ from langchain_core.tools import BaseTool,Tool, StructuredTool
 import sys
 
 
+# These fields decide which Python code an agent runs when it calls the tool.
+CODE_FIELDS = ("tool_type", "from_package", "tool_function", "module", "is_custom")
+
+
 class AITool(Document):
+    def _check_who_sets_code(self):
+        """Only a System Manager may point a tool at code. Install and migrate are not a user."""
+        if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
+            return
+        before = self.get_doc_before_save()
+        if before and not any((before.get(f) or None) != (self.get(f) or None) for f in CODE_FIELDS):
+            return
+        if "System Manager" not in frappe.get_roles():
+            frappe.throw(
+                "Only a System Manager can add a tool or change the code it runs",
+                frappe.PermissionError,
+            )
+
     def validate(self):
         self.tool_type = self.tool_type or "Function"
+        self._check_who_sets_code()
         self.execution_side = (
             "Provider" if self.tool_type == "Provider Built-in" else "Application"
         )
@@ -40,8 +58,11 @@ class AITool(Document):
     def after_insert(self):
         if (self.tool_type or "Function") != "Function":
             return
-        if not frappe.conf.developer_mode and not self.from_package and self.is_custom:
+        # Source files are written only on a developer bench, never from a live form.
+        if not frappe.conf.developer_mode or self.from_package:
             return
+        if not frappe.scrub(self.name).isidentifier():
+            frappe.throw("Tool Name may use only letters, numbers, spaces, hyphens and underscores")
 
         file_path = self._get_file_path()
         self.tool_function = self.get_tool_path()
@@ -56,7 +77,7 @@ from langchain_core.tools import tool
 @tool("{safe_name}", return_direct=False)
 def {frappe.scrub(self.name)}_tool(input: Any) -> Any:
     """
-    {self.description}
+    {(self.description or "").replace(chr(92), "/").replace('"', "'")}
 
     Args:
         input (Any): Input to the tool
