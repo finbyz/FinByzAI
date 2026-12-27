@@ -286,6 +286,20 @@ def extract_excel_to_text(file_path: str, max_sheets: int = 10, max_rows_per_she
         return False, None, str(e)
 
 
+def _get_public(url: str, headers: dict, timeout: int, max_redirects: int = 5):
+    """GET a public page. Every hop is checked, and pinned, so it cannot reach this server's own network."""
+    from finbyzai.hub.mcp_client import http_client, validate_public_url
+
+    with http_client(timeout=timeout) as client:
+        for _hop in range(max_redirects + 1):
+            validate_public_url(url, allow_http=True)
+            response = client.get(url, headers=headers)
+            if not response.has_redirect_location:
+                return response
+            url = str(response.url.join(response.headers["location"]))
+    raise ValueError("Too many redirects")
+
+
 def extract_text_from_web_url(url: str, timeout: int = 10) -> Tuple[bool, Optional[str], Optional[str]]:
     """
     Extract text content from a web URL.
@@ -302,7 +316,7 @@ def extract_text_from_web_url(url: str, timeout: int = 10) -> Tuple[bool, Option
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
         
-        response = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+        response = _get_public(url, headers, timeout)
         response.raise_for_status()
         
         content_type = response.headers.get('content-type', '').lower()
