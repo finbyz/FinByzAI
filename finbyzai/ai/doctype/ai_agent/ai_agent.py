@@ -43,6 +43,7 @@ class AIAgent(Document):
         if self.get("flow_agent"):
             if not self.get("flow_run_as") or self.flow_run_as == "Administrator":
                 frappe.throw(frappe._("Set Flow Run As to a named service user, not Administrator."))
+        self._check_flow_run_as()
         if self.temperature is not None and not 0 <= self.temperature <= 2:
             frappe.throw("Temperature must be between 0 and 2")
         if self.max_tokens is not None and self.max_tokens < 0:
@@ -51,6 +52,16 @@ class AIAgent(Document):
             llm_doc = frappe.get_doc("LLM", self.llm)
             BuiltinToolCompiler(self, llm_doc).compile()
         
+    def _check_flow_run_as(self):
+        """The agent's tools run with this user's rights: only a System Manager may hand out more than their own."""
+        if not self.get("flow_run_as") or not self.has_value_changed("flow_run_as"):
+            return
+        from finbyzai.workflow_builder.flow_steps import run_as_problems
+
+        acting = None if "System Manager" in frappe.get_roles() else frappe.session.user
+        if problems := run_as_problems(self.flow_run_as, acting):
+            frappe.throw(problems[0], frappe.PermissionError)
+
     @property
     def agent_service(self):
         if self._agent_service:
@@ -110,6 +121,7 @@ class AIAgent(Document):
                 if key not in {"input", "conversation_id"}
             }
 
+            self.validate()  # the form may hold unsaved changes that a save would refuse
             frappe.logger().info(f"Testing agent with query: {query}")
             frappe.logger().info(f"Additional variables: {additional_vars}")
 
