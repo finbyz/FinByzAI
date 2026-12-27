@@ -13,6 +13,7 @@ from frappe.desk.form.assign_to import _add as add_assignment, close_all_assignm
 from frappe.model.rename_doc import rename_doc
 from frappe.utils import add_to_date, cint, get_system_timezone, now_datetime, validate_email_address
 
+from .access import require_operate
 from .configuration import automation_enabled, int_setting, workflow_runtime_allowed
 from .constants import (
 	ACTION_NODE_TYPES,
@@ -3833,6 +3834,7 @@ def resume_held_tokens(workflow_name: str) -> int:
 def cancel_run_record(run_name: str) -> dict:
 	run = frappe.get_doc("Automation Run", run_name, for_update=True)
 	check_doc_permission(run, "read")
+	require_operate(run.workflow)
 	if run.status in RUN_TERMINAL_STATUSES:
 		return {"run_id": run.name, "status": run.status}
 	cancelled_at = now_datetime()
@@ -3904,6 +3906,7 @@ def apply_response_policy(record_doctype: str, record_name: str, payload: dict |
 def retry_run_record(run_name: str) -> dict:
 	run = frappe.get_doc("Automation Run", run_name, for_update=True)
 	check_doc_permission(run, "read")
+	require_operate(run.workflow)
 	if run.status != "FAILED":
 		raise AutomationError(_("Only failed runs can be retried."))
 	token_name = frappe.db.get_value("Automation Run Token", {"run": run.name, "status": "FAILED"}, "name")
@@ -3922,6 +3925,7 @@ def retry_run_record(run_name: str) -> dict:
 
 def reconcile_external_effect(ledger_name: str, resolution: str) -> dict:
 	ledger = frappe.get_doc("Automation Effect Ledger", ledger_name, for_update=True)
+	require_operate(frappe.db.get_value("Automation Run", ledger.run, "workflow"))
 	if ledger.status != "UNKNOWN_COMMIT":
 		raise AutomationError(_("Only effects with unknown delivery state can be reconciled."))
 	resolution = str(resolution or "").upper()

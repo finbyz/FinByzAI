@@ -11,6 +11,7 @@ from frappe.utils import cint, getdate, now_datetime, sha256_hash
 from frappe.utils.file_lock import LockTimeoutError
 from frappe.utils.synchronization import filelock
 
+from .access import require_operate
 from .errors import AutomationError
 from .notifications import enqueue_notification_for_user
 from .schema import canonical_json
@@ -394,6 +395,7 @@ def list_dead_letters(*, status: str | None = "OPEN", start: int = 0, page_lengt
 
 def resolve_incident(incident_name: str, resolution: str) -> dict:
 	incident = frappe.get_doc("Automation Incident", incident_name, for_update=True)
+	require_operate(incident.workflow)
 	if incident.status == "RESOLVED":
 		return {"incident_id": incident.name, "status": incident.status}
 	incident.status = "RESOLVED"
@@ -412,6 +414,7 @@ def resolve_incident(incident_name: str, resolution: str) -> dict:
 
 def retry_dead_letter(dead_letter_name: str) -> dict:
 	letter = frappe.get_doc("Automation Dead Letter", dead_letter_name, for_update=True)
+	require_operate(letter.workflow)
 	if letter.status not in {"OPEN", "RETRYING"}:
 		raise AutomationError("Only open dead letters can be retried.")
 	letter.status = "RETRYING"
@@ -438,6 +441,7 @@ def retry_dead_letter(dead_letter_name: str) -> dict:
 
 def reconcile_dead_letter(dead_letter_name: str, resolution: str) -> dict:
 	letter = frappe.get_doc("Automation Dead Letter", dead_letter_name, for_update=True)
+	require_operate(letter.workflow)
 	if letter.source_type != "EXTERNAL" or letter.status != "OPEN":
 		raise AutomationError("Only open external dead letters can be reconciled.")
 	from .engine import reconcile_external_effect
@@ -462,6 +466,7 @@ def bulk_retry_dead_letters(dead_letter_names: list[str]) -> dict:
 
 def discard_dead_letter(dead_letter_name: str) -> dict:
 	letter = frappe.get_doc("Automation Dead Letter", dead_letter_name, for_update=True)
+	require_operate(letter.workflow)
 	if letter.status != "OPEN":
 		raise AutomationError("Only open dead letters can be discarded.")
 

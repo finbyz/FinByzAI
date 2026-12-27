@@ -44,6 +44,9 @@ def read_only(workflow, user=None) -> bool:
 READ_TYPES = {"read", "select", "print", "email", "export", "report"}
 
 
+STARTS_WORKFLOW = {"Automation Schedule", "Automation Inbound Webhook", "Automation Suppression Rule"}
+
+
 def sees_all_workflows(user=None) -> bool:
 	"""Managers see every workflow; everyone else sees what they own or what is shared with them (WF-10)."""
 	user = user or frappe.session.user
@@ -90,6 +93,17 @@ def _child_conditions(doctype: str, user=None) -> str:
 	)
 
 
+def require_operate(workflow_name: str | None, user=None) -> None:
+	"""Refuse to run, retry or resolve anything of a workflow the user may not open or may only read."""
+	workflow = workflow_name and frappe.db.get_value("Automation Workflow", workflow_name, ["name", "owner"], as_dict=True)
+	if workflow and not _may_change(workflow, user):
+		raise AutomationPermissionError(_("You do not have access to operate this workflow."))
+
+
+def _may_change(workflow, user=None) -> bool:
+	return can_read_workflow(workflow, user) and not read_only(workflow, user)
+
+
 def scoped_query_conditions(user=None, doctype=None) -> str:
 	"""Rows that belong to a workflow follow that workflow's read access.
 
@@ -104,11 +118,15 @@ def scoped_query_conditions(user=None, doctype=None) -> str:
 
 
 def has_child_permission(doc, ptype, user=None, **kwargs):
-	"""Runs and versions follow their workflow for reading; other rights stay with the roles."""
-	if ptype not in READ_TYPES or not doc.get("workflow"):
+	"""Runs and versions follow their workflow for reading; other rights stay with the roles,
+	except for the records that decide when a workflow starts."""
+	starts_workflow = doc.doctype in STARTS_WORKFLOW
+	if not doc.get("workflow") or (ptype not in READ_TYPES and not starts_workflow):
 		return True
 	workflow = frappe.db.get_value("Automation Workflow", doc.workflow, ["name", "owner"], as_dict=True)
-	return True if not workflow else can_read_workflow(workflow, user)
+	if not workflow:
+		return True
+	return can_read_workflow(workflow, user) if ptype in READ_TYPES else _may_change(workflow, user)
 
 
 def run_query_conditions(user=None, doctype=None) -> str:

@@ -14,6 +14,7 @@ from frappe import _
 from frappe.utils import add_to_date, cint, get_datetime, get_system_timezone, now_datetime
 from frappe.utils.verified_command import get_secret
 
+from .access import require_operate
 from .authoring import create_audit
 from .configuration import automation_enabled, workflow_runtime_allowed
 from .engine import enroll, published_trigger_type
@@ -178,6 +179,7 @@ def create_backfill(
 ) -> dict:
 	workflow = frappe.get_doc("Automation Workflow", workflow_name)
 	check_doc_permission(workflow, "read")
+	require_operate(workflow.name)
 	if workflow.status != "ACTIVE":
 		raise AutomationConflictError(_("Activate the workflow before starting a backfill."))
 	if not workflow_runtime_allowed(workflow.name):
@@ -397,6 +399,7 @@ def process_backfill(backfill_name: str) -> int:
 def change_backfill_state(job_name: str, action: str) -> dict:
 	job = frappe.get_doc("Automation Backfill Job", job_name, for_update=True)
 	check_doc_permission(job, "read")
+	require_operate(job.workflow)
 	action = str(action or "").upper()
 	if action == "PAUSE":
 		if job.status not in {"QUEUED", "RUNNING"}:
