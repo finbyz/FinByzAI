@@ -109,6 +109,24 @@ class TestFlowBridge(IntegrationTestCase):
 			},
 		)
 
+	def test_routes_for_litellm_without_flow_route(self):
+		gateway = "https://gw.example.test/"
+		self.assertEqual(
+			flow_bridge._grove_route("grove/anthropic/claude-x", gateway),
+			("anthropic/anthropic/claude-x", "https://gw.example.test/anthropic"),
+		)
+		self.assertEqual(
+			flow_bridge._grove_route("grove/openai/gpt-x", gateway),
+			("openai/openai/gpt-x", "https://gw.example.test/openai/v1"),
+		)
+		self.assertEqual(flow_bridge._custom_route("openai/gpt-x", None, None), ("openai/gpt-x", None))
+		self.assertEqual(
+			flow_bridge._custom_route("acme/llama-x", "chat_completions", gateway), ("openai/llama-x", gateway)
+		)
+		self.assertEqual(
+			flow_bridge._custom_route("acme/claude-x", "anthropic_messages", gateway), ("anthropic/claude-x", gateway)
+		)
+
 	def test_litellm_kwargs_refuses_disabled_model(self):
 		make_model(enabled=0)
 		with self.assertRaises(frappe.ValidationError):

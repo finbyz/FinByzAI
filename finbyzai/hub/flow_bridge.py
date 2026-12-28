@@ -290,16 +290,57 @@ def get_model(name: str) -> dict[str, Any]:
 
 def litellm_kwargs(model: str) -> dict[str, Any]:
 	"""Keyword arguments for a direct LiteLLM call to Flow Model `model`."""
-	from frappe.flow.lib.model import litellm_route
-
 	config = get_model(model)
 	if not config["enabled"]:
 		frappe.throw(_("Flow Model {0} is disabled.").format(model), title=_("Disabled Model"))
-	model_id, api_base = litellm_route(config["model_id"], config["base_url"])
+	model_id, api_base = _litellm_route(config["model_id"], config["provider"], config["base_url"])
 	kwargs = {**config["extra_params"], "model": model_id, "api_key": config["api_key"]}
 	if api_base:
 		kwargs["api_base"] = api_base
 	return kwargs
+
+
+# A provider of one's own says which API it speaks; this is LiteLLM's prefix for each
+LITELLM_PREFIXES = {
+	"chat_completions": "openai",
+	"anthropic_messages": "anthropic",
+	"responses": "openai/responses",
+	"gemini": "gemini",
+}
+
+
+def _litellm_route(model_id: str, provider: str, api_base: str | None) -> tuple[str, str | None]:
+	"""The model and base LiteLLM needs for Flow's `model_id`.
+
+	Older Frappe has `litellm_route` for this. Newer Frappe calls providers itself, without
+	LiteLLM, and dropped it, so the two cases LiteLLM cannot read are mapped here: a Grove
+	model and a provider of one's own.
+	"""
+	from frappe.flow.lib import model as flow_model
+
+	if route := getattr(flow_model, "litellm_route", None):
+		return route(model_id, api_base)
+	if model_id.startswith(f"{flow_model.SITE_PROVIDER}/"):
+		return _grove_route(model_id, api_base)
+	return _custom_route(model_id, flow_model.custom_provider_api(provider), api_base)
+
+
+def _grove_route(model_id: str, api_base: str | None) -> tuple[str, str]:
+	"""Grove serves Claude on Anthropic's API and every other model on OpenAI's."""
+	name = model_id.partition("/")[2]
+	if not name or not api_base:
+		frappe.throw(_("Flow Model {0} needs a Grove model ID and the gateway URL.").format(model_id))
+	base = api_base.rstrip("/")
+	if name.rpartition("/")[2].startswith("claude"):
+		return f"anthropic/{name}", f"{base}/anthropic"
+	return f"openai/{name}", f"{base}/openai/v1"
+
+
+def _custom_route(model_id: str, api: str | None, api_base: str | None) -> tuple[str, str | None]:
+	"""A provider LiteLLM knows (no `api`) keeps its model ID."""
+	if not api:
+		return model_id, api_base
+	return f"{LITELLM_PREFIXES[api]}/{model_id.partition('/')[2]}", api_base
 
 
 # --- tools made at runtime -------------------------------------------------
