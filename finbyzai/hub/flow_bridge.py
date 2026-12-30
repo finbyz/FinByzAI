@@ -166,14 +166,33 @@ def run_and_wait(
 	return row
 
 
-def new_job_session(agent: str, title: str, *, run_as: str | None = None) -> str:
+def new_job_session(agent: str, title: str, *, run_as: str | None = None, model: str | None = None) -> str:
 	"""A session for a one-shot job, not a chat. Flow makes a paid call to name an untitled
-	session and may suggest replies in a chat; a title and the Trigger source avoid both."""
+	session and may suggest replies in a chat; a title and the Trigger source avoid both.
+	`model` is a Flow Model for this session only; without it the agent's own model is used."""
 	from frappe.flow.lib.session import new_session
 
 	flow_version_ok()
 	with _as_user(run_as):
-		return new_session(agent, title=title, source="Trigger").name
+		return new_session(agent, title=title, source="Trigger", model=model).name
+
+
+def web_tools() -> list:
+	"""Flow's own tools to search the web and to read a public page."""
+	from frappe.flow.tools.builtins import web_fetch, web_search
+
+	return [web_search, web_fetch]
+
+
+def tool_text(session: str) -> str:
+	"""Everything the tools returned in Flow Session `session`, to check an answer against it."""
+	rows = frappe.get_all(
+		"Flow Session Message",
+		filters={"parent": session, "parenttype": "Flow Session", "role": "tool"},
+		pluck="content",
+		order_by="idx",
+	)
+	return "\n".join(row for row in rows if row)
 
 
 def get_run(name: str):

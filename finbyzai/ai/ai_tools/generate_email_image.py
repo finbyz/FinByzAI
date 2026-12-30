@@ -13,12 +13,13 @@ from langchain_core.tools import tool
 
 
 def _resolve_image_agent() -> str:
-	"""Get the configured Image Generation AI Agent from Followup Settings or default."""
-	if frappe.db.exists("DocType", "Followup Settings"):
-		fs = frappe.get_single("Followup Settings")
-		configured = fs.get("custom_email_builder_image_agent")
-		if configured and frappe.db.exists("AI Agent", configured):
-			return configured
+	"""Get the configured Image Generation AI Agent from AI Settings or default."""
+	# Followup Settings is the name before finbyzreach merged its settings
+	for doctype in ("AI Settings", "Followup Settings"):
+		if frappe.db.exists("DocType", doctype):
+			configured = frappe.get_single(doctype).get("custom_email_builder_image_agent")
+			if configured and frappe.db.exists("AI Agent", configured):
+				return configured
 	if frappe.db.exists("AI Agent", "Email Builder Image Generator"):
 		return "Email Builder Image Generator"
 	return ""

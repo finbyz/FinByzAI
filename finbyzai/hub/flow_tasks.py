@@ -32,6 +32,7 @@ class FlowTask:
 	template: str  # Jinja message, filled from the inputs of each run
 	schema: dict | None = None  # JSON schema of the answer; None returns plain text
 	tools: tuple = ()
+	web: bool = False  # the agent may search the web and open public pages
 	max_iterations: int = 10
 	timeout: int = flow_bridge.RUN_WAIT_SECONDS
 
@@ -52,7 +53,7 @@ class FlowTask:
 			model=self.model,
 			description=self.description,
 			instructions=instructions,
-			tools=list(self.tools),
+			tools=[*self.tools, *(flow_bridge.web_tools() if self.web else [])],
 			max_iterations=self.max_iterations,
 			auto_approve=True,
 		)
@@ -66,8 +67,11 @@ class FlowTask:
 		*,
 		reference_doctype: str | None = None,
 		reference_name: str | None = None,
+		model: str | None = None,
 	) -> Any:
-		"""The checked answer, with attribute access. Raises FunctionError when it stays invalid."""
+		"""The checked answer, with attribute access. Raises FunctionError when it stays invalid.
+		`model` is the Flow Model for this run; without it the agent's own model is used.
+		The answer of a web task also has `flow_session`, for `flow_bridge.tool_text`."""
 		message = render(self.template, inputs).strip()
 		ask = {
 			"run_as": run_as_user(),
@@ -76,7 +80,7 @@ class FlowTask:
 			"timeout": self.timeout,
 		}
 		title = f"{self.name}: {reference_name}" if reference_name else self.name
-		session = flow_bridge.new_job_session(self.agent_name, title[:140], run_as=ask["run_as"])
+		session = flow_bridge.new_job_session(self.agent_name, title[:140], run_as=ask["run_as"], model=model)
 		run = flow_bridge.run_and_wait(self.agent_name, message, session=session, **ask)
 		if not self.schema:
 			return run.output or ""
@@ -88,6 +92,8 @@ class FlowTask:
 			value, problem = parse_json(run.output or "", self.schema)
 		if problem:
 			frappe.throw(_("{0} gave no valid JSON: {1}").format(self.agent_name, problem), FunctionError)
+		if self.web and isinstance(value, dict):
+			value["flow_session"] = run.session
 		return as_attributes(value)
 
 
