@@ -168,6 +168,9 @@ on or off. A changed prompt text becomes a new prompt version. `kind` is Text, J
 Classify, Extract, Score, Image or Embedding. `models` is a list of preferred Flow Models;
 the site's first enabled chat model is the fallback.
 
+An input named `audio_url` (`data:audio/mp3;base64,...`) goes to the model as a recording. List only models that
+listen, such as Gemini, and check `finbyzai.hub.functions.AUDIO_FORMATS` first: an older hub has no such name.
+
 ## 8. Workflow steps
 
 ```python

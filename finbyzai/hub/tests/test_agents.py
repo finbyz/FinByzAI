@@ -501,11 +501,26 @@ class TestAgentConversion(IntegrationTestCase):
 		parts = run._user_message("")["content"]
 		self.assertEqual(parts[1], {"type": "image_url", "image_url": {"url": "https://example.com/card.jpg"}})
 		self.assertEqual(parts[0]["text"], "Read the image.")
-		# anything else is plain context, as before, and a huge data URL is not sent
+		# anything else is plain context, as before, and a huge data URL stops the call
 		run.inputs = {"image_url": "http://example.com/card.jpg"}
 		self.assertEqual(run._user_message("hi"), {"role": "user", "content": "hi"})
 		run.inputs = {"image_url": "data:image/png;base64," + "A" * 7_000_000}
-		self.assertEqual(run._user_message("hi"), {"role": "user", "content": "hi"})
+		with self.assertRaises(frappe.ValidationError):
+			run._user_message("hi")
+
+	def test_a_function_sends_audio_url_as_a_recording(self):
+		from finbyzai.hub import functions
+
+		run = functions.FunctionCall.__new__(functions.FunctionCall)
+		run.inputs = {"audio_url": "data:audio/mp3;base64,QUJD"}
+		parts = run._user_message("Write it down")["content"]
+		self.assertEqual(parts[0], {"type": "text", "text": "Write it down"})
+		self.assertEqual(parts[1], {"type": "input_audio", "input_audio": {"data": "QUJD", "format": "mp3"}})
+		big = "data:audio/mp3;base64," + "A" * (functions.MAX_AUDIO_URL_LENGTH + 1)
+		for bad in ("https://example.com/a.mp3", "data:audio/amr;base64,QUJD", "data:audio/mp3;base64,", big):
+			run.inputs = {"audio_url": bad}
+			with self.assertRaises(frappe.ValidationError):
+				run._user_message("Write it down")
 
 	def test_page_reads_follow_redirects_only_on_allowed_hosts(self):
 		from finbyzai.hub import builtin_functions

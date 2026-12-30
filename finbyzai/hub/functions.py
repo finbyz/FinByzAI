@@ -47,6 +47,8 @@ def run_function(
 MAX_IMAGE_URL_LENGTH = 7_000_000  # about a 5 MB image as base64
 MAX_IMAGE_URLS = 5  # images in one call, e.g. the pages of one document
 MAX_TOTAL_IMAGE_URL_LENGTH = 18_000_000  # all images of one call; some providers take 20 MB a request
+MAX_AUDIO_URL_LENGTH = 18_000_000  # about 13 MB of audio as base64, for the same reason
+AUDIO_FORMATS = ("mp3", "wav", "m4a", "ogg", "aac", "flac")
 
 
 class FunctionCall:
@@ -103,7 +105,10 @@ class FunctionCall:
 
 	def _user_message(self, text: str) -> dict[str, Any]:
 		"""The user turn. An input named `image_url` (https or data:image URL) goes along as an image,
-		and `image_urls` (a list, up to MAX_IMAGE_URLS) as several images in order."""
+		and `image_urls` (a list, up to MAX_IMAGE_URLS) as several images in order. `audio_url`
+		(data:audio/<one of AUDIO_FORMATS>;base64,...) goes along as a recording, for a model that listens."""
+		if self.inputs.get("audio_url"):
+			return _audio_message(text, self.inputs["audio_url"])
 		if self.inputs.get("image_urls"):
 			return _images_message(text, self.inputs["image_urls"])
 		url = self.inputs.get("image_url")
@@ -277,6 +282,18 @@ def _images_message(text: str, urls: list[str]) -> dict[str, Any]:
 	images = [{"type": "image_url", "image_url": {"url": url}} for url in urls]
 	return {"role": "user", "content": [{"type": "text", "text": text or "Read the images."}, *images]}
 
+
+def _audio_message(text: str, url: str) -> dict[str, Any]:
+	"""A user turn with one recording. Anything else than a readable recording stops the call:
+	the model would make up what it did not hear."""
+	head, _comma, data = str(url).strip().partition(",")
+	kind = re.fullmatch(r"data:audio/([a-z0-9]+);base64", head)
+	if not kind or kind[1] not in AUDIO_FORMATS or not data:
+		frappe.throw(_("The recording must be a data:audio address, one of: {0}.").format(", ".join(AUDIO_FORMATS)))
+	if len(data) > MAX_AUDIO_URL_LENGTH:
+		frappe.throw(_("The recording is too large to listen to. Use one under 13 MB."))
+	audio = {"type": "input_audio", "input_audio": {"data": data, "format": kind[1]}}
+	return {"role": "user", "content": [{"type": "text", "text": text or "Listen to the recording."}, audio]}
 
 
 def render(template: str, inputs: dict[str, Any]) -> str:
