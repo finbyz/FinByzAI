@@ -1,6 +1,6 @@
 # Flow vs Pinecone: website knowledge base (TASK41808)
 
-Status 16 Dec 2026. This page states what was measured, where, and what still needs a live run. The one run after the fixes used a short test base, stand-in embeddings and a free model on finbyz-dev (see "Test run on finbyz-dev"). It is not a production pass rate. The old Pinecone bot was not run.
+Status 20 Dec 2026. On production the Flow base passed 24 of 30 questions and the old Pinecone bot passed 15 of 30 (see "Production run"). The finbyz-dev runs of 16 Dec used a short test base, stand-in embeddings and a free model, so they are not production pass rates.
 
 ## Pass rates
 
@@ -9,10 +9,21 @@ Status 16 Dec 2026. This page states what was measured, where, and what still ne
 | Flow, before the fixes (16.2.8) | 116 of 356 | 4 of 30 | Mukesh, copy of production data, 16 Dec 2026 |
 | Flow, after the fixes, short test base | 43 of 43 | 16 of 30 | finbyz-dev, 16 Dec 2026, stand-in embeddings and free model |
 | Same, sources labelled by link (8d0767b) | 43 of 43 | 23 of 30 | finbyz-dev, 16 Dec 2026, same setup |
-| Flow, after the fixes, full base, production models | [[NEEDS: live run]] | [[NEEDS: live run]] | not run |
-| Pinecone (old bot) | not applicable | [[NEEDS: live run]] | not run |
+| Flow, after the fixes, full base, production models | 362 added by the sitemap sync | 24 of 30 | Mukesh, production, 20 Dec 2026 |
+| Pinecone (old bot, live on the website) | not applicable | 15 of 30 | Mukesh, production, 20 Dec 2026, same judge |
 
 The 4 of 30 was on a partial base (116 of 356 pages) with the old link check (one expected page per question). It does not show how a full base scores.
+
+## Production run
+
+20 Dec 2026, on production, as reported by Mukesh on TASK41808.
+
+- The sitemap sync added 362 pages in 56 s. Embedding all of them took 23 minutes.
+- Flow base, production models: 24 of 30 passed (Knowledge Test Run 6dngd5od0b).
+- Old website bot (old engine, Pinecone), same 30 questions, same judge: 15 of 30 passed. Among its misses, it gave a wrong founding year (2014), answered a question about cricket, and gave pricing details where it must refuse.
+- The 6 Flow failures are missing details: ERPNext not named for AI automation, 2 to 8 weeks, e-way bills, Oracle and Odoo, the FinByzAI description, and the Productify Timesheet.
+
+Flow scores higher than Pinecone. Site config `finbyzai_website_sitemap_url` is set, so the daily job keeps the base in step. Moving the website widget to the Flow base is Mukesh's decision.
 
 ## Why embedding was slow
 
@@ -97,12 +108,4 @@ Second run, after commit 8d0767b (each source in the prompt is labelled "Source:
 
 Questions 12 and 21 still cite no link. The same free model answers and judges; one run per setup, so a question or two may change from run to run.
 
-Not measured: the full sitemap with the batch fix, real embeddings (gemini-embedding-001), the production answer and judge models, and the Pinecone bot.
-
-## To do on a copy of production data
-
-1. Deploy finbyzai with these commits and migrate. The patch `update_knowledge_questions` updates the 30 questions.
-2. Run `finbyzai.hub.sitemap.sync_sitemap` for the website sitemap. Old URL sources are replaced by Text sources once, so every page is embedded again.
-3. Record: time until all Flow Knowledge Sources are Completed, and how many Failed.
-4. Run the 30 questions (Knowledge Test Run on "FinByz website") and the same 30 on the Pinecone bot. Fill in the table above.
-5. If Flow scores lower than Pinecone, stop and report before turning chatforge/finbyz_bot back on.
+These dev runs did not measure the full sitemap, real embeddings (gemini-embedding-001), the production models or the Pinecone bot. See "Production run" for those.
