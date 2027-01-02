@@ -20,7 +20,7 @@ The 4 of 30 was on a partial base (116 of 356 pages) with the old link check (on
 
 - The sitemap sync added 362 pages in 56 s. Embedding all of them took 23 minutes.
 - Flow base, production models: 24 of 30 passed (Knowledge Test Run 6dngd5od0b).
-- Old website bot (old engine, Pinecone), same 30 questions, same judge: 15 of 30 passed. Among its misses, it gave a wrong founding year (2014), answered a question about cricket, and gave pricing details where it must refuse.
+- Old website bot (old engine, Pinecone), same 30 questions, same judge: 15 of 30 passed.
 - The 6 Flow failures are missing details: ERPNext not named for AI automation, 2 to 8 weeks, e-way bills, Oracle and Odoo, the FinByzAI description, and the Productify Timesheet.
 
 Flow scores higher than Pinecone. Site config `finbyzai_website_sitemap_url` is set, so the daily job keeps the base in step. Moving the website widget to the Flow base is Mukesh's decision.
@@ -36,7 +36,7 @@ Measured from the code and from the public site on 16 Dec 2026. The production w
 
 Steps 1 to 3 alone take most of a 30 minute window, which fits "116 pages in 30 minutes". This is an inference from the code and the read times. The embedding call time of gemini-embedding-001 was not measured.
 
-Fixed in finbyzai (commits 13b6840, 13055e1 and d53aeb1, not pushed):
+Fixed in finbyzai (commits 13b6840, 13055e1 and d53aeb1):
 
 - Pages are read 6 at a time and committed every 24, so Flow embeds while the rest is read. A failed page is counted and shown on the Knowledge Sitemap; the others stay.
 - Each page is a Flow Text source with its title, address, description and text. Flow does not read the page again.
@@ -66,7 +66,7 @@ The footer carried "Since 2016", the Dubai FZE line, the service list and info@f
 
 The test also asked for one page where many pages are right. "2016" is on 336 pages, "15+ countries" on 311, "200+ projects" on 189, "50+ in-house team" on 37. Each question now accepts every page that states all its facts (see knowledge-questions.md).
 
-Retrieval settings (8 passages, hybrid search, 1,000 character chunks) and the strict prompt are not changed. Nothing measured shows they are the problem; change them only if the live run shows misses with the right page in the base.
+Retrieval settings (8 passages, hybrid search, 1,000 character chunks) and the strict prompt are not changed. Nothing measured shows they are the problem; change them only if a production run shows misses with the right page in the base.
 
 ## Test run on finbyz-dev
 
